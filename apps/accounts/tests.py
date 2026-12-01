@@ -458,6 +458,7 @@ class AccountFeatureTests(TestCase):
             username="updatable-user",
             password=TEST_PASSWORD,
             is_active=False,
+            email="old-address@example.test",
         )
         target.groups.add(Group.objects.get(name=ROLE_STAFF))
         self.login_as(self.administrator)
@@ -470,6 +471,7 @@ class AccountFeatureTests(TestCase):
                 "first_name": "Updated",
                 "last_name": "Account",
                 "username": target.username,
+                "email": "  New-Address@Example.Test  ",
                 "role": Group.objects.get(name=ROLE_FARM_MANAGER).pk,
                 "is_active": "on",
             },
@@ -478,11 +480,69 @@ class AccountFeatureTests(TestCase):
         target.refresh_from_db()
         self.assertEqual(target.first_name, "Updated")
         self.assertEqual(target.last_name, "Account")
+        self.assertEqual(target.email, "new-address@example.test")
         self.assertTrue(target.is_active)
         self.assertFalse(target.is_staff)
         self.assertFalse(target.is_superuser)
         self.assertTrue(target.groups.filter(name=ROLE_FARM_MANAGER).exists())
         self.assertTrue(target.check_password(TEST_PASSWORD))
+
+    def test_administrator_cannot_replace_email_with_invalid_address(self):
+        target = User.objects.create_user(
+            username="invalid-email-target",
+            password=TEST_PASSWORD,
+            is_active=True,
+            email="existing@example.test",
+        )
+        target.groups.add(Group.objects.get(name=ROLE_STAFF))
+        self.login_as(self.administrator)
+
+        response = self.client.post(
+            reverse("accounts:user-update", args=(target.pk,)),
+            {
+                "first_name": "Should",
+                "last_name": "Not Change",
+                "username": target.username,
+                "email": "not-an-email",
+                "role": Group.objects.get(name=ROLE_STAFF).pk,
+                "is_active": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Enter a valid email address")
+        target.refresh_from_db()
+        self.assertEqual(target.email, "existing@example.test")
+        self.assertEqual(target.first_name, "")
+        self.assertEqual(target.last_name, "")
+
+    def test_unauthorized_user_cannot_update_another_users_email(self):
+        target = User.objects.create_user(
+            username="protected-email-target",
+            password=TEST_PASSWORD,
+            is_active=True,
+            email="protected@example.test",
+        )
+        target.groups.add(Group.objects.get(name=ROLE_FARM_MANAGER))
+        self.login_as(self.staff)
+
+        response = self.client.post(
+            reverse("accounts:user-update", args=(target.pk,)),
+            {
+                "first_name": "Unauthorized",
+                "last_name": "Change",
+                "username": target.username,
+                "email": "changed@example.test",
+                "role": Group.objects.get(name=ROLE_FARM_MANAGER).pk,
+                "is_active": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+        target.refresh_from_db()
+        self.assertEqual(target.email, "protected@example.test")
+        self.assertEqual(target.first_name, "")
+        self.assertEqual(target.last_name, "")
 
     def test_normal_administrator_cannot_assign_administrator_role(self):
         self.login_as(self.administrator)

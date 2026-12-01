@@ -30,9 +30,10 @@ specified. Also, we need a very clear distinction of the level of access that
 every kind of user gets from farm_system. [resolved]
 4. We don't want to have empty *action* fields to show users that there's some functionality 
 they're limited from accessing. That should be the developer's secret (and of course, other admins). [resolved]
-5. I managed to add the email field to the Update User form, but the user's email doesn't seem to 
-*actually* update in the database; the email is essentially only alterable from the django admin site! 
-Not quite convenient.
+5. I managed to add the email field to the Update User form, but the user's email doesn't seem to
+*actually* update in the database; the email is essentially only alterable from the django admin site!
+Not quite convenient. [resolved: the update view now reapplies and saves the normalized email alongside
+the other editable account fields; regression tests cover valid, invalid, and unauthorized updates.]
 
 ## 3. Orders
 1. The `New Order` page isn't being very verbose about the unit price attribute (seems isolated, if you ask me) [resolved]

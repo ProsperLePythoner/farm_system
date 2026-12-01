@@ -157,7 +157,13 @@ class UserUpdateView(
             list(User.objects.select_for_update().order_by("pk"))
             target_user = self.object
             target_user.refresh_from_db()
-            for field_name in ("first_name", "last_name", "username", "is_active"):
+            for field_name in (
+                "first_name",
+                "last_name",
+                "username",
+                "email",
+                "is_active",
+            ):
                 setattr(target_user, field_name, form.cleaned_data[field_name])
             if not can_manage_user(self.request.user, target_user):
                 raise PermissionDenied
