@@ -1,0 +1,11 @@
+{
+  "remoteName": "origin",
+  "projects": [
+    {
+      "id": "prj_XHzBcF6EzqJDfSyJuchKXQjj4zO2",
+      "name": "farm-system",
+      "directory": ".",
+      "orgId": "team_2Sw9XEsOMk8MgRM231NXNVmd"
+    }
+  ]
+}
