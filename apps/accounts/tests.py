@@ -281,6 +281,8 @@ class AccountFeatureTests(TestCase):
 
         self.assertFalse(self.harvest_manager.has_perm("harvests.delete_harvest"))
         self.assertFalse(self.sales_manager.has_perm("sales.delete_order"))
+        self.assertTrue(self.sales_manager.has_perm("sales.change_payment"))
+        self.assertTrue(self.sales_manager.has_perm("sales.delete_payment"))
         self.assertFalse(self.sales_manager.has_perm("crops.add_crop"))
         self.assertFalse(self.staff.has_perm("sales.view_payment"))
         self.assertEqual(

@@ -129,9 +129,9 @@ Current role permissions (the setup command applies these to Django groups):
 | Role | Current application permissions |
 | --- | --- |
 | Administrator | All operational model actions (view/add/change/delete) and user view/add/change permissions; account views impose additional safeguards. |
-| Farm Manager | All operational model actions for crops, fields, plantings, harvests, customers, orders, order items, and payments. |
+| Farm Manager | All operational model actions for crops, fields, plantings, and harvests; no customer, order, or payment permissions. |
 | Harvest Manager | Read crops, fields, and plantings; view/add/change harvests. |
-| Sales Manager | Read production and harvest data; view/add/change customers, orders, order items, and payments. |
+| Sales Manager | Read production and harvest data; manage customers and orders; view/add/change/delete payments. |
 | Staff | Read operational data except payment records and payment balances. |
 
 `ROLE_PERMISSIONS` is the source for this table. Custom view gates and the
@@ -212,9 +212,12 @@ calling `.save()` directly does not automatically call `full_clean()`.
 `line_total` is `quantity * unit_price`; `Order.total_amount` sums line totals;
 `total_paid` sums related payments; and `outstanding_balance` subtracts paid
 from total. `status` returns `pending`, `partial`, or `paid` based on those
-values. These are computed properties, not stored order columns. There is no
-payment-entry route/form yet; payment records are available in the model and
-Django admin. No payment-overdue rule or stock deduction/availability check is
+values. These are computed properties, not stored order columns. `PaymentCreateView`,
+`PaymentUpdateView`, and `PaymentDeleteView` provide payment management for
+authorized users. Edit and delete URLs include both the order and payment IDs;
+their querysets are constrained by the parent order. Deletion uses a POST-only
+confirmation action, and edit/delete changes are reflected immediately by the
+computed totals. No payment-overdue rule or stock deduction/availability check is
 implemented.
 
 ### `dashboard`

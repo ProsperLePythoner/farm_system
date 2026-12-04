@@ -131,14 +131,20 @@ class PaymentForm(forms.ModelForm):
     def __init__(self, *args, order, **kwargs):
         super().__init__(*args, **kwargs)
         self.order = order
+        self.original_amount = kwargs.get("instance").amount_paid if kwargs.get("instance") and kwargs["instance"].pk else None
         self.fields["payment_date"].initial = timezone.localdate()
+        available = order.outstanding_balance
+        if self.original_amount is not None:
+            available += self.original_amount
         self.fields["amount_paid"].help_text = (
-            f"Outstanding balance: TSh {order.outstanding_balance:,.2f}."
+            f"Maximum amount available for this payment: TSh {available:,.2f}."
         )
 
     def clean_amount_paid(self):
         amount = self.cleaned_data["amount_paid"]
         balance = self.order.outstanding_balance
+        if self.original_amount is not None:
+            balance += self.original_amount
         if amount > balance:
             raise forms.ValidationError(
                 f"This is more than the outstanding balance of TSh {balance:,.2f}."

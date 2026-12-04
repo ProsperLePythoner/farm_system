@@ -1,12 +1,16 @@
 {% extends "base/base.html" %}
 {% load humanize %}
 
-{% block title %}Record Payment — Order #{{ order.pk }}{% endblock %}
+{% block title %}{% if editing_payment %}Edit Payment{% else %}Record Payment{% endif %} — Order #{{ order.pk }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <div>
+        {% if editing_payment %}
+        <h1>Edit Payment</h1>
+        {% else %}
         <h1>Record Payment</h1>
+        {% endif %}
         <p>Order #{{ order.pk }} — {{ order.customer.customer_name }}</p>
     </div>
 </div>
@@ -27,7 +31,7 @@
     {% csrf_token %}
     {{ form.as_p }}
     <div class="form-actions">
-        <button type="submit">{% include "base/icon.html" with class_name="action-icon" %}Record payment</button>
+        <button type="submit">{% include "base/icon.html" with class_name="action-icon" %}{% if editing_payment %}Save changes{% else %}Record payment{% endif %}</button>
         <a class="button button-secondary" href="{% url 'sales:order-detail' order.pk %}">Cancel</a>
     </div>
 </form>

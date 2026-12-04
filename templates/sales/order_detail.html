@@ -93,6 +93,9 @@
             <tr>
                 <th>Date received</th>
                 <th>Amount</th>
+                {% if perms.sales.change_payment or perms.sales.delete_payment %}
+                <th>Actions</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -100,6 +103,16 @@
             <tr>
                 <td>{{ payment.payment_date }}</td>
                 <td>TSh {{ payment.amount_paid|floatformat:2|intcomma }}</td>
+                {% if perms.sales.change_payment or perms.sales.delete_payment %}
+                <td class="action-links">
+                    {% if perms.sales.change_payment %}
+                    <a class="button button-secondary" href="{% url 'sales:payment-update' order.pk payment.pk %}">{% include "base/icon.html" with icon="edit" %}Edit</a>
+                    {% endif %}
+                    {% if perms.sales.delete_payment %}
+                    <a class="button button-danger" href="{% url 'sales:payment-delete' order.pk payment.pk %}">{% include "base/icon.html" with icon="delete" %}Delete</a>
+                    {% endif %}
+                </td>
+                {% endif %}
             </tr>
             {% endfor %}
         </tbody>

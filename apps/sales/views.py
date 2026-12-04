@@ -165,11 +165,7 @@ class OrderDeleteView(PermissionRequiredMixin, ProtectedDeleteMixin, DeleteView)
 
 
 class PaymentCreateView(PermissionRequiredMixin, CreateView):
-    """Record a payment installment on one order.
-
-    Payments are append-only here: corrections go through the Django admin so
-    financial history is never edited casually.
-    """
+    """Record a payment installment on one order."""
 
     permission_required = (
         "sales.add_payment",
@@ -229,5 +225,117 @@ class PaymentCreateView(PermissionRequiredMixin, CreateView):
         messages.success(
             self.request,
             f"Payment of TSh {self.object.amount_paid:,.2f} recorded for order #{self.order.pk}.",
+        )
+        return redirect("sales:order-detail", pk=self.order.pk)
+
+
+class PaymentUpdateView(PermissionRequiredMixin, UpdateView):
+    """Edit a payment while keeping it constrained to its parent order."""
+
+    permission_required = (
+        "sales.change_payment",
+        "sales.view_payment",
+        "sales.view_order",
+        "sales.view_orderitem",
+        "customers.view_customer",
+    )
+    model = Payment
+    form_class = PaymentForm
+    template_name = "sales/payment_form.html"
+    context_object_name = "payment"
+
+    def dispatch(self, request, *args, **kwargs):
+        if not self.has_permission():
+            return super().dispatch(request, *args, **kwargs)
+        self.order = get_object_or_404(
+            Order.objects.select_related("customer").with_totals(),
+            pk=kwargs["pk"],
+        )
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(
+            Payment.objects.select_related("order"),
+            pk=self.kwargs["payment_pk"],
+            order_id=self.kwargs["pk"],
+        )
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["order"] = self.order
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["order"] = self.order
+        context["editing_payment"] = True
+        return context
+
+    def form_valid(self, form):
+        original_amount = form.original_amount
+        with transaction.atomic():
+            Order.objects.select_for_update().filter(pk=self.order.pk).values_list("pk").first()
+            fresh = Order.objects.with_totals().get(pk=self.order.pk)
+            available = fresh.outstanding_balance + original_amount
+            if form.cleaned_data["amount_paid"] > available:
+                form.add_error(
+                    "amount_paid",
+                    f"This is more than the available balance of TSh {available:,.2f}.",
+                )
+                self.order = Order.objects.select_related("customer").with_totals().get(pk=self.order.pk)
+                return self.form_invalid(form)
+            self.object = form.save()
+        messages.success(
+            self.request,
+            f"Payment of TSh {self.object.amount_paid:,.2f} updated for order #{self.order.pk}.",
+        )
+        return redirect("sales:order-detail", pk=self.order.pk)
+
+
+class PaymentDeleteView(PermissionRequiredMixin, DeleteView):
+    """Show a confirmation page and delete a payment with an explicit POST."""
+
+    permission_required = (
+        "sales.delete_payment",
+        "sales.view_payment",
+        "sales.view_order",
+        "sales.view_orderitem",
+        "customers.view_customer",
+    )
+    model = Payment
+    template_name = "sales/payment_confirm_delete.html"
+    context_object_name = "payment"
+
+    def dispatch(self, request, *args, **kwargs):
+        if not self.has_permission():
+            return super().dispatch(request, *args, **kwargs)
+        self.order = get_object_or_404(
+            Order.objects.select_related("customer").with_totals(),
+            pk=kwargs["pk"],
+        )
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return Payment.objects.select_related("order").filter(order_id=self.kwargs["pk"])
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(
+            self.get_queryset(),
+            pk=self.kwargs["payment_pk"],
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["order"] = self.order
+        return context
+
+    def form_valid(self, form):
+        payment_amount = self.object.amount_paid
+        with transaction.atomic():
+            Order.objects.select_for_update().filter(pk=self.order.pk).values_list("pk").first()
+            self.object.delete()
+        messages.success(
+            self.request,
+            f"Payment of TSh {payment_amount:,.2f} deleted from order #{self.order.pk}.",
         )
         return redirect("sales:order-detail", pk=self.order.pk)

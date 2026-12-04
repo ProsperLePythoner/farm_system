@@ -8,6 +8,8 @@ from django.core.exceptions import ValidationError
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
+from django.core.management import call_command
+from django.contrib.auth.models import Group
 
 from apps.crops.models import Crop, Field, Planting
 from apps.customers.models import Customer
@@ -351,3 +353,158 @@ class SalesOrderWorkflowTests(TestCase):
             unit="kg",
         )
         return order
+
+
+class PaymentEditingAndDeletionTests(TestCase):
+    def setUp(self):
+        call_command("setup_roles")
+        self.customer = Customer.objects.create(
+            customer_name="Payment Customer",
+            customer_phone="+255 700 000001",
+        )
+        self.field = Field.objects.create(field_name="Payment field", field_size=Decimal("1.00"))
+        self.crop = Crop.objects.create(crop_name="Maize", maturity_days=90, unit="kg")
+        planting = Planting.objects.create(
+            crop=self.crop,
+            field=self.field,
+            planting_qty_unit="seeds",
+            quantity_planted=Decimal("10.00"),
+            planting_date=date(2026, 9, 1),
+        )
+        harvest = Harvest.objects.create(
+            planting=planting,
+            harvesting_date=date(2026, 10, 1),
+            quantity_harvested=Decimal("100.00"),
+            unit="kg",
+        )
+        self.order = Order.objects.create(customer=self.customer, order_date=date(2026, 10, 5))
+        OrderItem.objects.create(
+            order=self.order,
+            crop=self.crop,
+            harvest=harvest,
+            quantity=Decimal("100.00"),
+            unit_price=Decimal("1000.00"),
+            unit="kg",
+        )
+        self.payment = Payment.objects.create(
+            order=self.order,
+            amount_paid=Decimal("40000.00"),
+            payment_date=date(2026, 10, 5),
+        )
+
+    def make_user(self, username, role):
+        user = get_user_model().objects.create_user(
+            username=username,
+            password="test-password",
+        )
+        user.groups.add(Group.objects.get(name=role))
+        return user
+
+    def test_administrator_can_edit_and_delete_payment(self):
+        user = self.make_user("payment-administrator", "Administrator")
+        self.client.force_login(user)
+
+        edit_url = reverse("sales:payment-update", args=[self.order.pk, self.payment.pk])
+        response = self.client.post(edit_url, {
+            "amount_paid": "50000.00",
+            "payment_date": "2026-10-06",
+        })
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+
+        delete_url = reverse("sales:payment-delete", args=[self.order.pk, self.payment.pk])
+        response = self.client.post(delete_url)
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+        self.assertFalse(Payment.objects.filter(pk=self.payment.pk).exists())
+
+    def test_sales_manager_can_edit_and_delete_payment(self):
+        user = self.make_user("payment-sales-manager", "Sales Manager")
+        self.client.force_login(user)
+
+        edit_url = reverse("sales:payment-update", args=[self.order.pk, self.payment.pk])
+        response = self.client.post(edit_url, {
+            "amount_paid": "60000.00",
+            "payment_date": "2026-10-06",
+        })
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+
+        delete_url = reverse("sales:payment-delete", args=[self.order.pk, self.payment.pk])
+        response = self.client.post(delete_url)
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+
+    def test_unauthorized_roles_cannot_edit_or_delete_payments(self):
+        for role in ("Farm Manager", "Harvest Manager", "Staff"):
+            with self.subTest(role=role):
+                user = self.make_user(f"payment-{role.lower().replace(' ', '-')}", role)
+                self.client.force_login(user)
+                edit_url = reverse("sales:payment-update", args=[self.order.pk, self.payment.pk])
+                delete_url = reverse("sales:payment-delete", args=[self.order.pk, self.payment.pk])
+                self.assertEqual(self.client.get(edit_url).status_code, 403)
+                self.assertEqual(self.client.post(edit_url, {"amount_paid": "1.00", "payment_date": "2026-10-06"}).status_code, 403)
+                self.assertEqual(self.client.get(delete_url).status_code, 403)
+                self.assertEqual(self.client.post(delete_url).status_code, 403)
+
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.amount_paid, Decimal("40000.00"))
+
+    def test_edit_updates_payment_and_order_financials(self):
+        user = self.make_user("edit-financials", "Administrator")
+        self.client.force_login(user)
+        response = self.client.post(
+            reverse("sales:payment-update", args=[self.order.pk, self.payment.pk]),
+            {"amount_paid": "70000.00", "payment_date": "2026-10-07"},
+        )
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+        self.payment.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(self.payment.amount_paid, Decimal("70000.00"))
+        self.assertEqual(self.payment.payment_date, date(2026, 10, 7))
+        self.assertEqual(self.order.total_paid, Decimal("70000.00"))
+        self.assertEqual(self.order.outstanding_balance, Decimal("30000.00"))
+        self.assertEqual(self.order.status, "partial")
+
+    def test_delete_get_is_confirm_only_and_post_updates_financials(self):
+        user = self.make_user("delete-financials", "Sales Manager")
+        self.client.force_login(user)
+        url = reverse("sales:payment-delete", args=[self.order.pk, self.payment.pk])
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Deleting this payment")
+        self.assertTrue(Payment.objects.filter(pk=self.payment.pk).exists())
+
+        response = self.client.post(url)
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+        self.order.refresh_from_db()
+        self.assertFalse(Payment.objects.filter(pk=self.payment.pk).exists())
+        self.assertEqual(self.order.total_paid, Decimal("0"))
+        self.assertEqual(self.order.outstanding_balance, Decimal("100000.00"))
+        self.assertEqual(self.order.status, "pending")
+
+    def test_manipulated_order_urls_do_not_reach_another_orders_payment(self):
+        other_order = Order.objects.create(customer=self.customer, order_date=date(2026, 10, 6))
+        OrderItem.objects.create(
+            order=other_order,
+            crop=self.crop,
+            quantity=Decimal("10.00"),
+            unit_price=Decimal("1000.00"),
+            unit="kg",
+        )
+        user = self.make_user("payment-manipulation", "Administrator")
+        self.client.force_login(user)
+
+        edit_url = reverse("sales:payment-update", args=[other_order.pk, self.payment.pk])
+        delete_url = reverse("sales:payment-delete", args=[other_order.pk, self.payment.pk])
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(self.client.post(delete_url).status_code, 404)
+        self.payment.refresh_from_db()
+        self.assertTrue(Payment.objects.filter(pk=self.payment.pk, order=self.order).exists())
+
+    def test_payment_creation_still_works(self):
+        user = self.make_user("payment-create", "Sales Manager")
+        self.client.force_login(user)
+        response = self.client.post(
+            reverse("sales:payment-create", args=[self.order.pk]),
+            {"amount_paid": "20000.00", "payment_date": "2026-10-08"},
+        )
+        self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
+        self.assertTrue(Payment.objects.filter(order=self.order, amount_paid=Decimal("20000.00")).exists())

@@ -77,7 +77,7 @@ ROLE_PERMISSIONS = {
         "harvests.view_harvest",
         *model_permissions("customers", ("customer",), ("view", "add", "change")),
         *model_permissions("sales", ("order", "orderitem"), ("view", "add", "change")),
-        *model_permissions("sales", ("payment",), ("view", "add", "change")),
+        *model_permissions("sales", ("payment",), ("view", "add", "change", "delete")),
     ),
     ROLE_STAFF: tuple(
         permission
