@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -508,3 +509,437 @@ class PaymentEditingAndDeletionTests(TestCase):
         )
         self.assertRedirects(response, reverse("sales:order-detail", args=[self.order.pk]))
         self.assertTrue(Payment.objects.filter(order=self.order, amount_paid=Decimal("20000.00")).exists())
+
+
+class HistoricalSalesFilteringTests(TestCase):
+    def setUp(self):
+        call_command("setup_roles")
+        admin = get_user_model().objects.create_superuser(
+            username="history-admin",
+            email="history@example.test",
+            password="test-password",
+        )
+        self.client.force_login(admin)
+        self.customer_a = Customer.objects.create(
+            customer_name="A Customer",
+            customer_phone="+255 700 100100",
+        )
+        self.customer_b = Customer.objects.create(
+            customer_name="B Customer",
+            customer_phone="+255 700 100200",
+        )
+        self.crop = Crop.objects.create(
+            crop_name="Test Crop",
+            maturity_days=60,
+            unit="kg",
+        )
+
+    def make_order(self, customer, order_date, paid=None):
+        order = Order.objects.create(customer=customer, order_date=order_date)
+        OrderItem.objects.create(
+            order=order,
+            crop=self.crop,
+            quantity=Decimal("1.00"),
+            unit_price=Decimal("100.00"),
+            unit="kg",
+        )
+        if paid is not None:
+            Payment.objects.create(
+                order=order,
+                amount_paid=paid,
+                payment_date=order_date,
+            )
+        return order
+
+    def order_ids(self, response):
+        return {order.pk for order in response.context["orders"]}
+
+    def test_orders_within_selected_date_range(self):
+        first = self.make_order(self.customer_a, date(2024, 5, 10))
+        middle = self.make_order(self.customer_a, date(2024, 5, 15))
+        outside = self.make_order(self.customer_a, date(2024, 5, 20))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "2024-05-10", "end_date": "2024-05-15"},
+        )
+
+        self.assertEqual(self.order_ids(response), {first.pk, middle.pk})
+        self.assertNotIn(outside.pk, self.order_ids(response))
+
+    def test_start_and_end_dates_are_inclusive(self):
+        start = self.make_order(self.customer_a, date(2023, 1, 1))
+        end = self.make_order(self.customer_a, date(2023, 1, 31))
+        self.make_order(self.customer_a, date(2023, 2, 1))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "2023-01-01", "end_date": "2023-01-31"},
+        )
+
+        self.assertEqual(self.order_ids(response), {start.pk, end.pk})
+
+    def test_start_date_only_filtering(self):
+        old = self.make_order(self.customer_a, date(2020, 12, 31))
+        new = self.make_order(self.customer_a, date(2025, 1, 1))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "2025-01-01"},
+        )
+
+        self.assertEqual(self.order_ids(response), {new.pk})
+        self.assertNotIn(old.pk, self.order_ids(response))
+
+    def test_end_date_only_filtering(self):
+        old = self.make_order(self.customer_a, date(2021, 6, 1))
+        new = self.make_order(self.customer_a, date(2026, 6, 1))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"end_date": "2021-06-01"},
+        )
+
+        self.assertEqual(self.order_ids(response), {old.pk})
+        self.assertNotIn(new.pk, self.order_ids(response))
+
+    def test_invalid_date_input_is_reported(self):
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "not-a-date"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["filter_form"].errors)
+        self.assertContains(response, "Enter a valid date.")
+
+    def test_start_date_later_than_end_date_is_reported(self):
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "2025-12-01", "end_date": "2025-01-01"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Start date cannot be later than end date.")
+
+    def test_customer_filtering(self):
+        a_order = self.make_order(self.customer_a, date(2024, 1, 1))
+        b_order = self.make_order(self.customer_b, date(2024, 1, 1))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"customer": str(self.customer_a.pk)},
+        )
+
+        self.assertEqual(self.order_ids(response), {a_order.pk})
+        self.assertNotIn(b_order.pk, self.order_ids(response))
+
+    def test_payment_status_filters(self):
+        unpaid = self.make_order(self.customer_a, date(2024, 1, 1))
+        partial = self.make_order(self.customer_a, date(2024, 1, 2), paid=Decimal("40.00"))
+        paid = self.make_order(self.customer_a, date(2024, 1, 3), paid=Decimal("100.00"))
+
+        unpaid_response = self.client.get(reverse("sales:order-list"), {"payment": "unpaid"})
+        partial_response = self.client.get(reverse("sales:order-list"), {"payment": "partial"})
+        paid_response = self.client.get(reverse("sales:order-list"), {"payment": "paid"})
+
+        self.assertEqual(self.order_ids(unpaid_response), {unpaid.pk, partial.pk})
+        self.assertEqual(self.order_ids(partial_response), {partial.pk})
+        self.assertEqual(self.order_ids(paid_response), {paid.pk})
+
+    def test_combined_filters(self):
+        expected = self.make_order(self.customer_a, date(2022, 7, 15), paid=Decimal("40.00"))
+        self.make_order(self.customer_b, date(2022, 7, 15), paid=Decimal("40.00"))
+        self.make_order(self.customer_a, date(2022, 7, 16), paid=Decimal("40.00"))
+        self.make_order(self.customer_a, date(2022, 7, 15), paid=Decimal("100.00"))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {
+                "start_date": "2022-07-15",
+                "end_date": "2022-07-15",
+                "customer": str(self.customer_a.pk),
+                "payment": "partial",
+            },
+        )
+
+        self.assertEqual(self.order_ids(response), {expected.pk})
+
+    def test_pagination_preserves_filters(self):
+        for index in range(27):
+            self.make_order(
+                self.customer_a,
+                date(2020, 1, 1) if index == 0 else date(2021, 1, 1),
+            )
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {
+                "start_date": "2021-01-01",
+                "customer": str(self.customer_a.pk),
+                "payment": "unpaid",
+            },
+        )
+
+        self.assertContains(response, "start_date=2021-01-01")
+        self.assertContains(response, "customer=")
+        self.assertContains(response, "payment=unpaid")
+        self.assertContains(response, "Next")
+        next_response = self.client.get(
+            reverse("sales:order-list"),
+            {
+                "start_date": "2021-01-01",
+                "customer": str(self.customer_a.pk),
+                "payment": "unpaid",
+                "page": "2",
+            },
+        )
+        self.assertEqual(next_response.status_code, 200)
+        self.assertEqual(len(next_response.context["orders"]), 1)
+
+    def test_permission_restrictions_hide_and_ignore_payment_filter(self):
+        staff = get_user_model().objects.create_user(
+            username="history-staff",
+            password="test-password",
+        )
+        staff.groups.add(Group.objects.get(name="Staff"))
+        self.client.force_login(staff)
+        unpaid = self.make_order(self.customer_a, date(2024, 1, 1))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"payment": "paid"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.order_ids(response), {unpaid.pk})
+        self.assertNotContains(response, 'name="payment"')
+        self.assertNotContains(response, "Paid")
+
+    def test_historical_orders_from_previous_years_are_retrievable(self):
+        old = self.make_order(self.customer_a, date(2018, 3, 14))
+        recent = self.make_order(self.customer_a, date(2026, 3, 14))
+
+        response = self.client.get(
+            reverse("sales:order-list"),
+            {"start_date": "2018-01-01", "end_date": "2018-12-31"},
+        )
+
+        self.assertEqual(self.order_ids(response), {old.pk})
+        self.assertNotIn(recent.pk, self.order_ids(response))
+
+
+class PaymentDueDateTests(TestCase):
+    def setUp(self):
+        call_command("setup_roles")
+        self.admin = get_user_model().objects.create_superuser(
+            username="due-date-admin",
+            email="due-date@example.test",
+            password="test-password",
+        )
+        self.client.force_login(self.admin)
+        self.customer = Customer.objects.create(
+            customer_name="Due Date Customer",
+            customer_phone="+255 700 222333",
+        )
+        self.field = Field.objects.create(
+            field_name="Due date field",
+            field_size=Decimal("1.00"),
+        )
+        self.crop = Crop.objects.create(
+            crop_name="Beans",
+            maturity_days=60,
+            unit="kg",
+        )
+        planting = Planting.objects.create(
+            crop=self.crop,
+            field=self.field,
+            planting_qty_unit="seeds",
+            quantity_planted=Decimal("20.00"),
+            planting_date=date(2026, 1, 1),
+        )
+        self.harvest = Harvest.objects.create(
+            planting=planting,
+            harvesting_date=date(2026, 2, 1),
+            quantity_harvested=Decimal("100.00"),
+            unit="kg",
+        )
+
+    def make_order(self, due_date=None):
+        order = Order.objects.create(
+            customer=self.customer,
+            order_date=date(2026, 3, 1),
+            payment_due_date=due_date,
+        )
+        OrderItem.objects.create(
+            order=order,
+            crop=self.crop,
+            harvest=self.harvest,
+            quantity=Decimal("10.00"),
+            unit_price=Decimal("100.00"),
+            unit="kg",
+        )
+        return order
+
+    def order_form_data(self, due_date):
+        return {
+            "customer": str(self.customer.pk),
+            "order_date": "2026-03-01",
+            "payment_due_date": due_date,
+            "notes": "",
+            "items-TOTAL_FORMS": "1",
+            "items-INITIAL_FORMS": "0",
+            "items-MIN_NUM_FORMS": "0",
+            "items-MAX_NUM_FORMS": "1000",
+            "items-0-harvest": str(self.harvest.pk),
+            "items-0-quantity": "10.00",
+            "items-0-unit_price": "100.00",
+        }
+
+    def test_create_order_with_due_date(self):
+        response = self.client.post(
+            reverse("sales:order-create"),
+            self.order_form_data("2026-03-31"),
+        )
+
+        order = Order.objects.get()
+        self.assertRedirects(
+            response,
+            reverse("sales:order-detail", args=[order.pk]),
+        )
+        self.assertEqual(order.payment_due_date, date(2026, 3, 31))
+
+    def test_create_order_without_due_date(self):
+        response = self.client.post(
+            reverse("sales:order-create"),
+            self.order_form_data(""),
+        )
+
+        order = Order.objects.get()
+        self.assertRedirects(
+            response,
+            reverse("sales:order-detail", args=[order.pk]),
+        )
+        self.assertIsNone(order.payment_due_date)
+
+    def test_edit_and_clear_due_date(self):
+        order = self.make_order(date(2026, 3, 31))
+
+        response = self.client.post(
+            reverse("sales:order-update", args=[order.pk]),
+            {
+                "customer": str(self.customer.pk),
+                "order_date": "2026-03-01",
+                "payment_due_date": "2026-04-15",
+                "notes": "",
+                "items-TOTAL_FORMS": "1",
+                "items-INITIAL_FORMS": "1",
+                "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000",
+                "items-0-id": str(order.items.get().pk),
+                "items-0-harvest": str(self.harvest.pk),
+                "items-0-quantity": "10.00",
+                "items-0-unit_price": "100.00",
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("sales:order-detail", args=[order.pk]),
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.payment_due_date, date(2026, 4, 15))
+
+        data = {
+            "customer": str(self.customer.pk),
+            "order_date": "2026-03-01",
+            "payment_due_date": "",
+            "notes": "",
+            "items-TOTAL_FORMS": "1",
+            "items-INITIAL_FORMS": "1",
+            "items-MIN_NUM_FORMS": "0",
+            "items-MAX_NUM_FORMS": "1000",
+            "items-0-id": str(order.items.get().pk),
+            "items-0-harvest": str(self.harvest.pk),
+            "items-0-quantity": "10.00",
+            "items-0-unit_price": "100.00",
+        }
+        response = self.client.post(
+            reverse("sales:order-update", args=[order.pk]),
+            data,
+        )
+        self.assertRedirects(
+            response,
+            reverse("sales:order-detail", args=[order.pk]),
+        )
+        order.refresh_from_db()
+        self.assertIsNone(order.payment_due_date)
+
+    def test_future_due_date_is_not_due(self):
+        order = self.make_order(date(2026, 4, 1))
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "not_yet_due")
+
+    def test_due_today(self):
+        order = self.make_order(date(2026, 3, 20))
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "due_today")
+
+    def test_overdue_order_with_outstanding_balance(self):
+        order = self.make_order(date(2026, 3, 1))
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "overdue")
+
+    def test_fully_paid_order_is_never_overdue(self):
+        order = self.make_order(date(2026, 3, 1))
+        Payment.objects.create(
+            order=order,
+            amount_paid=Decimal("1000.00"),
+            payment_date=date(2026, 3, 20),
+        )
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "paid")
+
+    def test_partially_paid_overdue_order_remains_overdue(self):
+        order = self.make_order(date(2026, 3, 1))
+        Payment.objects.create(
+            order=order,
+            amount_paid=Decimal("400.00"),
+            payment_date=date(2026, 3, 20),
+        )
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "overdue")
+
+    def test_order_without_due_date_has_no_due_status(self):
+        order = self.make_order(None)
+        with patch("apps.sales.models.timezone.localdate", return_value=date(2026, 3, 20)):
+            self.assertEqual(order.payment_due_status, "no_due_date")
+
+    def test_due_date_is_visible_in_detail_and_list(self):
+        order = self.make_order(date(2026, 4, 1))
+
+        detail_response = self.client.get(
+            reverse("sales:order-detail", args=[order.pk])
+        )
+        list_response = self.client.get(reverse("sales:order-list"))
+
+        self.assertContains(detail_response, "Payment due date")
+        self.assertContains(detail_response, "April 1, 2026")
+        self.assertContains(list_response, "April 1, 2026")
+
+    def test_read_only_user_cannot_edit_due_date(self):
+        order = self.make_order(date(2026, 3, 31))
+        staff = get_user_model().objects.create_user(
+            username="due-date-staff",
+            password="test-password",
+        )
+        staff.groups.add(Group.objects.get(name="Staff"))
+        self.client.force_login(staff)
+
+        response = self.client.post(
+            reverse("sales:order-update", args=[order.pk]),
+            self.order_form_data("2026-04-30"),
+        )
+
+        self.assertEqual(response.status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_due_date, date(2026, 3, 31))

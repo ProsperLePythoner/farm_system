@@ -78,6 +78,18 @@
             <dd>TSh {{ order.outstanding_balance|floatformat:2|intcomma }}</dd>
             <dt>Payment status</dt>
             <dd>{{ order.status|title }}</dd>
+            <dt>Payment due date</dt>
+            <dd>
+                {% if order.payment_due_date %}
+                    {{ order.payment_due_date }}
+                    — {{ order.payment_due_status_label }}
+                {% else %}
+                    No due date recorded
+                {% endif %}
+            </dd>
+            {% else %}
+            <dt>Payment due date</dt>
+            <dd>{% if order.payment_due_date %}{{ order.payment_due_date }}{% else %}No due date recorded{% endif %}</dd>
         {% endif %}
     </dl>
 </section>

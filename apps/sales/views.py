@@ -9,7 +9,7 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from django.contrib import messages
 
 from config.view_mixins import ProtectedDeleteMixin
-from .forms import OrderForm, OrderItemFormSet, PaymentForm
+from .forms import OrderFilterForm, OrderForm, OrderItemFormSet, PaymentForm
 from .models import Order, OrderItem, Payment
 
 
@@ -24,24 +24,88 @@ class OrderListView(PermissionRequiredMixin, ListView):
     context_object_name = "orders"
     paginate_by = 25
 
+    def get_filter_form(self):
+        if not hasattr(self, "_filter_form"):
+            self._filter_form = OrderFilterForm(
+                self.request.GET if self.request.GET else None,
+                prefix=None,
+            )
+        return self._filter_form
+
     def get_queryset(self):
-        orders = Order.objects.select_related("customer").with_totals()
-        if self.payment_filter == "unpaid":
-            orders = orders.filter(annotated_balance__gt=0)
+        can_view_payments = self.request.user.has_perm("sales.view_payment")
+        if can_view_payments:
+            orders = Order.objects.select_related("customer").with_totals()
+        else:
+            orders = Order.objects.select_related("customer")
+
+        filter_form = self.get_filter_form()
+        if filter_form.is_valid():
+            cleaned = filter_form.cleaned_data
+            start_date = cleaned.get("start_date")
+            end_date = cleaned.get("end_date")
+            customer = cleaned.get("customer")
+            payment = cleaned.get("payment")
+
+            if start_date:
+                orders = orders.filter(order_date__gte=start_date)
+            if end_date:
+                orders = orders.filter(order_date__lte=end_date)
+            if customer:
+                orders = orders.filter(customer=customer)
+            if can_view_payments and payment:
+                if payment == "unpaid":
+                    orders = orders.filter(annotated_balance__gt=0)
+                elif payment == "partial":
+                    orders = orders.filter(
+                        annotated_balance__gt=0,
+                        annotated_paid__gt=0,
+                    )
+                elif payment == "paid":
+                    orders = orders.filter(annotated_balance__lte=0)
+
         return orders.order_by("-order_date", "-pk")
 
     @property
     def payment_filter(self):
-        # The balance column is only visible to users who may view payments, so
-        # only they may filter on it.
-        if self.request.GET.get("payment") == "unpaid" and self.request.user.has_perm("sales.view_payment"):
-            return "unpaid"
-        return ""
+        if not self.request.user.has_perm("sales.view_payment"):
+            return ""
+        value = self.request.GET.get("payment", "")
+        return value if value in {"unpaid", "partial", "paid"} else ""
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        filter_form = self.get_filter_form()
+        context["filter_form"] = filter_form
         context["payment_filter"] = self.payment_filter
-        context["pagination_query"] = "payment=unpaid" if self.payment_filter else ""
+
+        params = self.request.GET.copy()
+        params.pop("page", None)
+        if not self.request.user.has_perm("sales.view_payment"):
+            params.pop("payment", None)
+        context["pagination_query"] = params.urlencode()
+
+        applied_filters = []
+        if filter_form.is_valid():
+            cleaned = filter_form.cleaned_data
+            if cleaned.get("start_date"):
+                applied_filters.append(f"From {cleaned['start_date'].isoformat()}")
+            if cleaned.get("end_date"):
+                applied_filters.append(f"Through {cleaned['end_date'].isoformat()}")
+            if cleaned.get("customer"):
+                applied_filters.append(f"Customer: {cleaned['customer']}")
+            if self.payment_filter:
+                labels = {
+                    "unpaid": "Unpaid or partially paid",
+                    "partial": "Partially paid",
+                    "paid": "Fully paid",
+                }
+                applied_filters.append(labels[self.payment_filter])
+        context["applied_filters"] = applied_filters
+        context["filters_active"] = bool(
+            context["applied_filters"]
+            or (filter_form.is_bound and not filter_form.is_valid())
+        )
         return context
 
 

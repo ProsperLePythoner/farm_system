@@ -18,11 +18,47 @@
     {% endif %}
 </div>
 
-{% if perms.sales.view_payment %}
-<nav class="filter-tabs" aria-label="Filter orders">
-    <a href="{% url 'sales:order-list' %}" {% if not payment_filter %}aria-current="true"{% endif %}>All orders</a>
-    <a href="{% url 'sales:order-list' %}?payment=unpaid" {% if payment_filter == "unpaid" %}aria-current="true"{% endif %}>Unpaid or part-paid</a>
-</nav>
+<form class="filter-card" method="get" action="{% url 'sales:order-list' %}">
+    <div class="filter-grid">
+        <div class="filter-row">
+            <div>
+                <label for="{{ filter_form.start_date.id_for_label }}">{{ filter_form.start_date.label }}</label>
+                {{ filter_form.start_date }}
+            </div>
+            <div>
+                <label for="{{ filter_form.end_date.id_for_label }}">{{ filter_form.end_date.label }}</label>
+                {{ filter_form.end_date }}
+            </div>
+        </div>
+        <div class="filter-row">
+            <div>
+                <label for="{{ filter_form.customer.id_for_label }}">{{ filter_form.customer.label }}</label>
+                {{ filter_form.customer }}
+            </div>
+            {% if perms.sales.view_payment %}
+            <div>
+                <label for="{{ filter_form.payment.id_for_label }}">{{ filter_form.payment.label }}</label>
+                {{ filter_form.payment }}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% if filter_form.non_field_errors or filter_form.errors %}
+        <div class="form-errors" role="alert">
+            {{ filter_form.non_field_errors }}
+            {{ filter_form.start_date.errors }}
+            {{ filter_form.end_date.errors }}
+            {{ filter_form.customer.errors }}
+        </div>
+    {% endif %}
+    <div class="form-actions">
+        <button class="button" type="submit">Apply filters</button>
+        <a class="button button-secondary" href="{% url 'sales:order-list' %}">Clear filters</a>
+    </div>
+</form>
+
+{% if applied_filters %}
+<p class="filter-summary"><strong>Currently applied:</strong> {{ applied_filters|join:" · " }}</p>
 {% endif %}
 
 {% if orders %}
@@ -33,6 +69,7 @@
             <th>Order</th>
             <th>Customer</th>
             <th>Date</th>
+            <th>Payment due</th>
             <th>Total</th>
             {% if perms.sales.view_payment %}
             <th>Paid</th>
@@ -46,6 +83,16 @@
             <td><a href="{% url 'sales:order-detail' order.pk %}">#{{ order.pk }}</a></td>
             <td>{{ order.customer.customer_name }}</td>
             <td>{{ order.order_date }}</td>
+            <td>
+                {% if order.payment_due_date %}
+                    {{ order.payment_due_date }}
+                    {% if perms.sales.view_payment %}
+                        — {{ order.payment_due_status_label }}
+                    {% endif %}
+                {% else %}
+                    No due date
+                {% endif %}
+            </td>
             <td>TSh {{ order.total_amount|floatformat:2|intcomma }}</td>
             {% if perms.sales.view_payment %}
             <td>TSh {{ order.total_paid|floatformat:2|intcomma }}</td>
@@ -58,8 +105,8 @@
 </div>
 {% include "base/pagination.html" with label="orders" querystring=pagination_query %}
 
-{% elif payment_filter %}
-<div class="empty-state"><p>Every order is fully paid. Nothing is outstanding.</p></div>
+{% elif filters_active %}
+<div class="empty-state"><p>No orders match the selected filters.</p></div>
 
 {% else %}
 <div class="empty-state">

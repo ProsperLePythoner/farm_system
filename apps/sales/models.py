@@ -7,6 +7,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 class OrderQuerySet(models.QuerySet):
     """Order queries that can compute money totals inside the database."""
@@ -67,6 +68,11 @@ class Order(models.Model):
     )
 
     order_date = models.DateField()
+
+    payment_due_date = models.DateField(
+        blank=True,
+        null=True,
+    )
 
     notes = models.TextField(
         blank=True
@@ -144,6 +150,32 @@ class Order(models.Model):
             return "partial"
 
         return "paid"
+
+    @property
+    def payment_due_status(self):
+        """Derive the due-state label from the due date and outstanding balance."""
+        if self.status == "paid":
+            return "paid"
+        if not self.payment_due_date:
+            return "no_due_date"
+
+        today = timezone.localdate()
+        if self.payment_due_date < today:
+            return "overdue"
+        if self.payment_due_date == today:
+            return "due_today"
+        return "not_yet_due"
+
+    @property
+    def payment_due_status_label(self):
+        labels = {
+            "paid": "Fully paid",
+            "no_due_date": "No due date",
+            "overdue": "Overdue",
+            "due_today": "Due today",
+            "not_yet_due": "Not yet due",
+        }
+        return labels[self.payment_due_status]
 
     # ------------------------------
 

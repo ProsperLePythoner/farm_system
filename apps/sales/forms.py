@@ -5,15 +5,57 @@ from django.forms import BaseInlineFormSet, inlineformset_factory
 from django.utils import timezone
 
 from apps.harvests.models import Harvest
+from apps.customers.models import Customer
 from .models import Order, OrderItem, Payment
+
+
+class OrderFilterForm(forms.Form):
+    """Validated query parameters for the sales order list."""
+
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="From",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To",
+    )
+    customer = forms.ModelChoiceField(
+        queryset=Customer.objects.order_by("customer_name", "pk"),
+        required=False,
+        empty_label="All customers",
+    )
+    payment = forms.ChoiceField(
+        required=False,
+        choices=(
+            ("", "All orders"),
+            ("unpaid", "Unpaid or partially paid"),
+            ("partial", "Partially paid"),
+            ("paid", "Fully paid"),
+        ),
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start_date = cleaned_data.get("start_date")
+        end_date = cleaned_data.get("end_date")
+        if start_date and end_date and start_date > end_date:
+            raise forms.ValidationError("Start date cannot be later than end date.")
+        return cleaned_data
 
 
 class OrderForm(forms.ModelForm):
     class Meta:
         model = Order
-        fields = ["customer", "order_date", "notes"]
+        fields = ["customer", "order_date", "payment_due_date", "notes"]
+        labels = {
+            "payment_due_date": "Payment due date",
+        }
         widgets = {
             "order_date": forms.DateInput(attrs={"type": "date"}),
+            "payment_due_date": forms.DateInput(attrs={"type": "date"}),
             "notes": forms.Textarea(attrs={"rows": 4}),
         }
 

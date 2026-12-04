@@ -52,6 +52,8 @@ key automatically unless one is explicitly declared.
 ### Order
 
 - Belongs to one customer and stores order date, notes, and timestamps.
+- May store an optional payment due date for the outstanding balance of the
+  entire order.
 - Has many order items and payments.
 - Calculates total amount, total paid, outstanding balance, and payment status
   from related records.

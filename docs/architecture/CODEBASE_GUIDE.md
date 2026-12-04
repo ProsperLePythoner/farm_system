@@ -220,6 +220,22 @@ confirmation action, and edit/delete changes are reflected immediately by the
 computed totals. No payment-overdue rule or stock deduction/availability check is
 implemented.
 
+The sales order list supports database-level filtering by `order_date`,
+customer, and payment status. Both date bounds are inclusive and may be used
+independently; payment filtering and payment totals are restricted to users
+with `sales.view_payment`. Active filters are retained in pagination links.
+Historical retrieval uses the order date, not a payment date.
+
+Orders may also record an optional `payment_due_date`. This is the agreed
+deadline for the entire order, distinct from `order_date` and individual
+`Payment.payment_date` values. It can be set or cleared through the order
+create/edit form. Overdue status is derived: a due date must exist, it must be
+before the current local date, and the order must still have an outstanding
+balance. Fully paid orders are never overdue, while partially paid orders remain
+overdue until their balance reaches zero. Administrator and Sales Manager roles
+can manage due dates through order create/change permissions; read-only roles
+can view due dates when authorized to view the order.
+
 ### `dashboard`
 
 `DashboardView` requires a signed-in user and a recognized application role.
