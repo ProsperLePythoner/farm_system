@@ -65,7 +65,11 @@ should be customized to enable the user to alter the timespan (e.g. 30 days, 3 m
 1. The Plantings template must reflect the real status of actual plantings. It's okay that 
 once a planting is ready for harvest, it says so expliciitly. However, the system must allow the 
 user to know whether a ready-for-harvest planting has in fact *already* been harvested, to prevent 
-ambiguity.
+ambiguity. [resolved]
+Plantings now distinguish Growing, Ready for harvest, Partially harvested, and Fully harvested.
+Fully harvested is explicit: an authorized user may mark it from the planting details after
+confirmation, or use the checkbox in the edit form. Harvest records and expected dates do not
+imply completion.
 
 # 9. Sales Orders
 1. The Sales Orders page allows order filtering with only two values, *All orders* and 

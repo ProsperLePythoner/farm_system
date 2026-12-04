@@ -112,18 +112,34 @@ The Board is a view over `Planting`, not a new entity.
 1. **The window is a marker, not a bar.** `harvest_end = harvest_start + 2` (`apps/crops/models.py:150-157`), so a 3-day window spans roughly 2 px at a 14-week scale. Drawing it as a proportional block requires lying about its width. It is drawn as a fixed-size cap at the end of the bar, with the 3 days expressed as three dots in the detail card.
 2. **Quantities are never summed across crops.** `Harvest.unit` is copied per record and crop units range over `g, kg, tonne, bag, crate, bunch, heads, pcs` (`apps/crops/models.py:55-63`). A single "total harvested" KPI would be arithmetically false. Volumes stay grouped by unit; the activity chart counts events, not mass.
 
-### 5.3 Derived status (no new model field)
+### 5.3 Planting lifecycle status
+
+`Planting.status` returns these lifecycle states:
 
 ```
-done      harvest rows exist AND today > harvest_end
-partial   harvest rows exist AND harvest_start <= today <= harvest_end
-missed    no harvest rows      AND today > harvest_end
-ready     no harvest rows      AND harvest_start <= today <= harvest_end
-soon      no harvest rows      AND 0 < harvest_start - today <= 7 days
-growing   otherwise
+growing         before the expected harvest window
+ready           at or after the harvest start, with no harvest records
+partial         one or more harvest records exist and completion is not marked
+fully_harvested an authorized user explicitly marked harvesting complete
 ```
 
-`missed` is the state the current UI cannot express and the one that costs real money.
+`harvest_complete` is a persisted planting field. A harvest record is not enough
+to mark a planting fully harvested. Completion is an explicit operational
+decision that can be made at any time, regardless of harvest records, quantities,
+or expected dates. On the planting detail page, the action is permission-checked
+and prompts for confirmation before submitting. Window imminence and
+missed-window indicators remain derived presentation details, not additional
+lifecycle states.
+An unharvested `ready` planting whose window has passed is displayed as
+`Harvest window missed` in red; this is derived presentation and does not add
+a lifecycle state. Partial and fully harvested plantings are not marked missed.
+
+Lifecycle badges on the planting list, planting detail, and Crop Timeline share
+the `--planting-status-*` tokens defined in `static/css/base/tokens.css`.
+Timeline markers and picking indicators use the corresponding `*-color` token;
+the aliases inherit the light/dark palette from the shared chip and status
+tokens. Growing is green, Ready for harvest is yellow, Partially harvested is
+amber, and Fully harvested remains blue.
 
 ---
 

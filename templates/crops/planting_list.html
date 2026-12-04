@@ -62,11 +62,9 @@
             </td>
 
             <td>
-                {% if planting.is_ready_for_harvest %}
-                    Ready for harvest
-                {% else %}
-                    Growing
-                {% endif %}
+                <span class="planting-status planting-status-{{ planting.display_status }}">
+                    {{ planting.status_label }}
+                </span>
             </td>
         </tr>
 

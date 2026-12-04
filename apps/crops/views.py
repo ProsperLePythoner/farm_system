@@ -5,10 +5,12 @@ from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import (
@@ -17,6 +19,7 @@ from django.views.generic import (
     DetailView,
     TemplateView,
     UpdateView,
+    View,
 )
 from django.views.generic.list import ListView
 
@@ -120,6 +123,7 @@ class FieldBoardView(
 
         for planting in plantings:
             status = planting.status
+            status_class = planting.display_status
             harvests = list(planting.harvests.all())
             totals_by_unit = defaultdict(lambda: Decimal("0"))
             for harvest in harvests:
@@ -134,19 +138,22 @@ class FieldBoardView(
             ]
             color = _field_board_crop_color(planting.crop.crop_name)
             days_until_start = (planting.harvest_start - today).days
-            if status == "soon":
+            if status == "growing" and 0 < days_until_start <= 7:
                 day_indicator = f"Opens in {days_until_start} days"
-            elif status in {"ready", "partial"}:
+            elif status == "ready" and today <= planting.harvest_end:
                 day_in_window = (today - planting.harvest_start).days + 1
                 day_indicator = f"Day {day_in_window} of 3"
-            elif status == "missed":
+            elif status == "partial" and today <= planting.harvest_end:
+                day_in_window = (today - planting.harvest_start).days + 1
+                day_indicator = f"Day {day_in_window} of 3"
+            elif status_class == "missed":
                 days_overdue = (today - planting.harvest_end).days
                 day_indicator = (
                     f"Missed {days_overdue} day"
                     f"{'s' if days_overdue != 1 else ''} ago"
                 )
-            elif status == "done":
-                day_indicator = "Window closed"
+            elif status == "fully_harvested":
+                day_indicator = "Harvesting complete"
             elif any(
                 harvest.harvesting_date < planting.harvest_start
                 for harvest in harvests
@@ -172,20 +179,16 @@ class FieldBoardView(
                     "timeline_position": event_position,
                 })
 
-            status_label = {
-                "growing": "Growing",
-                "soon": "Opening soon",
-                "ready": "Open",
-                "partial": "Part-harvested",
-                "missed": "Missed",
-                "done": "Closed",
-            }[status]
+            status_label = planting.status_label
+            if status == "growing" and 0 < days_until_start <= 7:
+                status_label = "Opening soon"
             recorded_volume = ", ".join(
                 f"{total['quantity']} {total['unit']}" for total in totals
             ) or "none recorded"
             item = {
                 "planting": planting,
                 "status": status,
+                "status_class": status_class,
                 "status_label": status_label,
                 "day_indicator": day_indicator,
                 "crop_color": color,
@@ -204,16 +207,16 @@ class FieldBoardView(
                 ),
             }
             all_items.append(item)
-            if status != "done":
+            if status != "fully_harvested":
                 production_field_ids.add(planting.field_id)
                 crop_counts[planting.crop_id] += 1
-            if status in {"ready", "partial", "soon", "missed"}:
+            if status in {"ready", "partial", "growing"}:
                 needs_picking.append(item)
 
         visible_items = [
             item
             for item in all_items
-            if view_mode == "all" or item["status"] != "done"
+            if view_mode == "all" or item["status"] != "fully_harvested"
         ]
         visible_by_field = defaultdict(list)
         for item in visible_items:
@@ -226,7 +229,7 @@ class FieldBoardView(
         ]
 
         active_crop_items = [
-            item for item in all_items if item["status"] != "done"
+            item for item in all_items if item["status"] != "fully_harvested"
         ]
         active_crop_count = sum(crop_counts.values())
         crop_segments = []
@@ -284,13 +287,19 @@ class FieldBoardView(
             "field_count": len(production_field_ids),
             "active_planting_count": active_crop_count,
             "open_window_count": sum(
-                item["status"] in {"ready", "partial"} for item in all_items
+                item["status"] in {"ready", "partial"}
+                and item["planting"].harvest_start <= today <= item["planting"].harvest_end
+                for item in all_items
             ),
             "opening_soon_count": sum(
-                item["status"] == "soon" for item in all_items
+                item["status"] == "growing"
+                and 0 < (item["planting"].harvest_start - today).days <= 7
+                for item in all_items
             ),
             "missed_window_count": sum(
-                item["status"] == "missed" for item in all_items
+                item["status"] == "ready"
+                and today > item["planting"].harvest_end
+                for item in all_items
             ),
             "needs_picking": needs_picking,
             "crop_segments": crop_segments,
@@ -486,6 +495,7 @@ class PlantingListView(PermissionRequiredMixin, ListView):
         return (
             Planting.objects
             .select_related("crop", "field")
+            .prefetch_related("harvests")
             .order_by("-planting_date", "-pk")
         )
 
@@ -543,6 +553,29 @@ class PlantingUpdateView(PermissionRequiredMixin, SuccessMessageMixin, UpdateVie
     context_object_name = "planting"
     success_url = reverse_lazy("crops:planting-list")
     success_message = "Planting updated."
+
+
+class PlantingCompleteView(PermissionRequiredMixin, View):
+    """Explicitly mark a planting's harvest lifecycle complete."""
+
+    permission_required = (
+        "crops.change_planting",
+        "crops.view_crop",
+        "crops.view_field",
+    )
+
+    def post(self, request, *args, **kwargs):
+        planting = get_object_or_404(Planting, pk=self.kwargs["pk"])
+        if planting.harvest_complete:
+            messages.warning(
+                request,
+                "This planting is already marked fully harvested.",
+            )
+        else:
+            planting.harvest_complete = True
+            planting.save(update_fields=("harvest_complete",))
+            messages.success(request, "Planting marked as fully harvested.")
+        return redirect("crops:planting-detail", pk=planting.pk)
 
 
 class PlantingDeleteView(ProtectedDeleteView):

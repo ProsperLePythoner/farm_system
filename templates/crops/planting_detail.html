@@ -15,6 +15,15 @@
     <div class="action-links">
         {% if perms.crops.change_planting %}
         <a class="button button-secondary" href="{% url 'crops:planting-update' planting.pk %}">{% include "base/icon.html" with icon="edit" class_name="action-icon" %}Edit</a>
+        {% if not planting.harvest_complete %}
+        <form method="post"
+              action="{% url 'crops:planting-complete' planting.pk %}"
+              class="planting-completion-form"
+              onsubmit="return window.confirm('Mark this planting as fully harvested?')">
+            {% csrf_token %}
+            <button type="submit" class="button button-completion">Mark as fully harvested</button>
+        </form>
+        {% endif %}
         {% endif %}
         {% if perms.crops.delete_planting %}
         <a class="button button-danger" href="{% url 'crops:planting-delete' planting.pk %}">{% include "base/icon.html" with icon="delete" class_name="action-icon" %}Delete</a>
@@ -23,6 +32,15 @@
 
 </div>
 
+<section class="planting-lifecycle" aria-labelledby="planting-lifecycle-title">
+    <h2 id="planting-lifecycle-title">Planting lifecycle</h2>
+    <p>
+        <span class="planting-status planting-status-{{ planting.display_status }}" role="status">
+            {{ planting.status_label }}
+        </span>
+    </p>
+    <p>{{ planting.status_description }}</p>
+</section>
 
 <section>
 
@@ -53,20 +71,6 @@
 <section>
 
     <h2>Harvest Window</h2>
-
-    {% if planting.is_ready_for_harvest %}
-
-        <p>
-            This planting is ready for harvest.
-        </p>
-
-    {% else %}
-
-        <p>
-            This planting is still growing.
-        </p>
-
-    {% endif %}
 
     <p>
         Expected start:

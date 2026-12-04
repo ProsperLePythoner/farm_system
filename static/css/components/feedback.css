@@ -37,6 +37,51 @@
     color: var(--badge-accent-fg);
 }
 
+.planting-status {
+    border-radius: var(--radius-pill);
+    display: inline-block;
+    font-size: .82rem;
+    font-weight: 700;
+    padding: .25rem .7rem;
+}
+
+.planting-status-growing,
+.fb-status-growing {
+    background: var(--planting-status-growing-bg);
+    color: var(--planting-status-growing-fg);
+}
+
+.planting-status-ready,
+.fb-status-ready,
+.fb-status-soon {
+    background: var(--planting-status-ready-bg);
+    color: var(--planting-status-ready-fg);
+}
+
+.planting-status-partial,
+.fb-status-partial {
+    background: var(--planting-status-partial-bg);
+    color: var(--planting-status-partial-fg);
+}
+
+.planting-status-missed,
+.fb-status-missed {
+    background: var(--chip-missed-bg);
+    color: var(--chip-missed-fg);
+}
+
+.planting-status-fully_harvested,
+.fb-status-fully_harvested,
+.fb-status-done {
+    background: var(--planting-status-fully-harvested-bg);
+    color: var(--planting-status-fully-harvested-fg);
+}
+
+.planting-lifecycle .planting-status {
+    font-size: .95rem;
+    padding: .35rem .85rem;
+}
+
 /* ---- Empty states ---------------------------------------------------------------------- */
 .empty-state {
     background: var(--color-surface);

@@ -158,6 +158,12 @@ class Planting(models.Model):
         blank=True,
     )
 
+    harvest_complete = models.BooleanField(
+        default=False,
+        verbose_name="Harvesting complete",
+        help_text="Mark explicitly when harvesting this planting has finished.",
+    )
+
     objects = PlantingQuerySet.as_manager()
 
     # ------------------------------
@@ -199,21 +205,68 @@ class Planting(models.Model):
 
     @property
     def status(self):
-        """Return the planting's current state from its harvest window and records."""
-        today = timezone.localdate()
-        has_harvests = self.harvests.exists()
+        """Return the planting's lifecycle state.
 
-        if today > self.harvest_end:
-            return "done" if has_harvests else "missed"
-        if has_harvests and today >= self.harvest_start:
+        Harvest completion is explicit; the existence of harvest records alone
+        means the planting is partially harvested.
+        """
+        if self.harvest_complete:
+            return "fully_harvested"
+        if self.harvests.exists():
             return "partial"
-        if not has_harvests and today >= self.harvest_start:
+        if timezone.localdate() >= self.harvest_start:
             return "ready"
-
-        days_until_start = (self.harvest_start - today).days
-        if not has_harvests and 0 < days_until_start <= 7:
-            return "soon"
         return "growing"
+
+    @property
+    def display_status(self):
+        """Return the display state, including a missed-window indicator."""
+        status = self.status
+        if status == "ready" and timezone.localdate() > self.harvest_end:
+            return "missed"
+        return status
+
+    @property
+    def status_label(self):
+        """Return the user-facing label for the lifecycle or window state."""
+        return {
+            "growing": "Growing",
+            "ready": "Ready for harvest",
+            "missed": "Harvest window missed",
+            "partial": "Partially harvested",
+            "fully_harvested": "Fully harvested",
+        }[self.display_status]
+
+    @property
+    def status_description(self):
+        """Explain the current lifecycle or missed-window state."""
+        return {
+            "growing": "This planting has not reached its expected harvest window.",
+            "ready": (
+                "This planting has reached its expected harvest window, "
+                "but no harvest is recorded yet."
+            ),
+            "missed": (
+                "The expected harvest window has passed without a recorded harvest."
+            ),
+            "partial": (
+                "One or more harvests are recorded. Mark harvesting complete "
+                "when it has finished."
+            ),
+            "fully_harvested": (
+                "An authorized user explicitly marked harvesting complete."
+            ),
+        }[self.display_status]
+
+    @property
+    def lifecycle_status(self):
+        """Explicitly named alias for the planting lifecycle state."""
+        return self.status
+
+    @property
+    def is_fully_harvested(self):
+        """Whether an authorized user explicitly marked harvesting complete."""
+        return self.harvest_complete
 
     def __str__(self):
         return f"{self.crop.crop_name} - {self.field.field_name}"

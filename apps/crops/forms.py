@@ -32,6 +32,12 @@ class FieldForm(forms.ModelForm):
 
 
 class PlantingForm(forms.ModelForm):
+    harvest_complete = forms.BooleanField(
+        required=False,
+        label="Mark harvesting as complete",
+        help_text="Use only when this planting has finished producing harvests.",
+    )
+
     class Meta:
         model = Planting
         fields = [
@@ -41,6 +47,7 @@ class PlantingForm(forms.ModelForm):
             "quantity_planted",
             "planting_date",
             "notes",
+            "harvest_complete",
         ]
 
         widgets = {
@@ -55,3 +62,8 @@ class PlantingForm(forms.ModelForm):
                 }
             ),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk is None:
+            self.fields.pop("harvest_complete")

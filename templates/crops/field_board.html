@@ -4,7 +4,7 @@
 {% block title %}Crop Timeline{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/pages/field-board.css' %}?v=20261118">
+<link rel="stylesheet" href="{% static 'css/pages/field-board.css' %}?v=20261204-5">
 {% endblock extra_css %}
 
 {% block content %}
@@ -118,11 +118,11 @@
                                     <span class="fb-crop-swatch" style="--crop-color: {{ item.crop_color }}" aria-hidden="true"></span>
                                     {{ item.planting.crop.crop_name }}
                                 </span>
-                                <span class="fb-status fb-status-{{ item.status }}">{{ item.status_label }}</span>
+                                <span class="fb-status fb-status-{{ item.status_class }}">{{ item.status_label }}</span>
                             </div>
                             <div class="fb-track" aria-label="{{ item.accessible_label }}">
                                 <a class="fb-growth-bar" href="{% url 'crops:planting-detail' item.planting.pk %}" aria-label="{{ item.accessible_label }}" title="{{ item.accessible_label }}" style="--crop-color: {{ item.crop_color }}; --bar-start: {{ item.growth_start }}%; --bar-width: {{ item.growth_width }}%"></a>
-                                <a class="fb-window-marker fb-marker-{{ item.status }}" href="{% url 'crops:planting-detail' item.planting.pk %}" aria-label="{{ item.accessible_label }}" title="{{ item.planting.harvest_start|date:'M j, Y' }} – {{ item.planting.harvest_end|date:'M j, Y' }} · {{ item.status_label }}" style="--window-position: {{ item.window_position }}%"></a>
+                                <a class="fb-window-marker fb-marker-{{ item.status_class }}" href="{% url 'crops:planting-detail' item.planting.pk %}" aria-label="{{ item.accessible_label }}" title="{{ item.planting.harvest_start|date:'M j, Y' }} – {{ item.planting.harvest_end|date:'M j, Y' }} · {{ item.status_label }}" style="--window-position: {{ item.window_position }}%"></a>
                                 {% for event in item.harvest_events %}
                                 <span class="fb-harvest-dot" style="left: {{ event.timeline_position }}%" title="{{ event.harvest.harvesting_date|date:'M j, Y' }} · {{ event.harvest.quantity_harvested|intcomma }} {{ event.harvest.unit }}" aria-label="Harvest recorded {{ event.harvest.harvesting_date|date:'M j, Y' }}: {{ event.harvest.quantity_harvested|intcomma }} {{ event.harvest.unit }}"></span>
                                 {% endfor %}
@@ -186,7 +186,7 @@
             <ul class="fb-picking-list">
                 {% for item in needs_picking %}
                 <li class="fb-picking-item">
-                    <span class="fb-picking-status fb-status-{{ item.status }}" aria-hidden="true"></span>
+                    <span class="fb-picking-status fb-status-{{ item.status_class }}" aria-hidden="true"></span>
                     <div class="fb-picking-copy">
                         <a href="{% url 'crops:planting-detail' item.planting.pk %}">{{ item.planting.crop.crop_name }}</a>
                         <span>{{ item.planting.field.field_name }} · {{ item.day_indicator }}</span>

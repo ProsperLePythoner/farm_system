@@ -58,6 +58,22 @@ button:active,
     color: var(--btn-secondary-fg);
 }
 
+.button-completion {
+    background: var(--chip-done-bg);
+    color: var(--chip-done-fg);
+    border-color: var(--btn-completion-border);
+}
+
+.button-completion:hover {
+    background: var(--chip-done-bg);
+    color: var(--chip-done-fg);
+}
+
+.planting-completion-form {
+    display: inline-flex;
+    margin: 0;
+}
+
 .button-danger {
     background: var(--btn-danger-bg);
     border-color: var(--btn-danger-border);

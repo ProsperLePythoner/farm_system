@@ -22,6 +22,10 @@ the application; it does not imply production hardening.
 
 - [x] Planting list, create, detail, update, and delete pages.
 - [x] Planting records include crop, field, planted quantity/unit, and date.
+- [x] Planting lifecycle states distinguish growing, ready, partial harvest, and
+  explicitly completed harvest status.
+- [x] Planting details and lists display lifecycle status; authorized completion
+  from the details page requires confirmation.
 - [x] Expected harvest dates are calculated from crop maturity days.
 - [x] Harvest list and record, edit, and delete pages.
 - [x] Harvest list shows future planting-based expected windows and links to the

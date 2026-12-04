@@ -53,6 +53,7 @@
     --btn-secondary-bg: #eef4ef;
     --btn-secondary-bg-hover: #e1ece4;
     --btn-secondary-border: #cbd9cf;
+    /*--btn-completion-border: #cddae1c9;*/
     --btn-secondary-fg: #254c34;
     --btn-danger-bg: #fbeceb;
     --btn-danger-bg-hover: #f6d9d6;
@@ -84,6 +85,18 @@
     --chip-open-bg: #fff2dd;     --chip-open-fg: #9a5b12;
     --chip-done-bg: #e9f2f7;     --chip-done-fg: #326b8a;
     --chip-missed-bg: #faece8;   --chip-missed-fg: #a54534;
+    --planting-status-growing-bg: var(--chip-growing-bg);
+    --planting-status-growing-fg: var(--chip-growing-fg);
+    --planting-status-growing-color: var(--status-growing);
+    --planting-status-ready-bg: var(--warn-bg);
+    --planting-status-ready-fg: var(--chip-open-fg);
+    --planting-status-ready-color: var(--task-soon-accent);
+    --planting-status-partial-bg: var(--chip-open-bg);
+    --planting-status-partial-fg: var(--chip-open-fg);
+    --planting-status-partial-color: var(--status-open);
+    --planting-status-fully-harvested-bg: var(--chip-done-bg);
+    --planting-status-fully-harvested-fg: var(--chip-done-fg);
+    --planting-status-fully-harvested-color: var(--status-recorded);
     --badge-bg: #edf2ee;         --badge-fg: #365343;
     --badge-accent-bg: #d7eadc;  --badge-accent-fg: #174c2d;
 

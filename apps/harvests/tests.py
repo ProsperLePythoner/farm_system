@@ -311,6 +311,28 @@ class HarvestTests(TestCase):
         )
         self.assertFalse(Harvest.objects.filter(pk=harvest.pk).exists())
 
+    def test_deleting_harvest_preserves_explicit_fully_harvested_status(self):
+        self.planting.harvest_complete = True
+        self.planting.save(update_fields=["harvest_complete"])
+        harvest = Harvest.objects.create(
+            planting=self.planting,
+            harvesting_date=date(2026, 2, 1),
+            quantity_harvested=Decimal("5.00"),
+            unit="kg",
+        )
+
+        response = self.client.post(
+            reverse("harvests:harvest-delete", args=[harvest.pk])
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("crops:planting-detail", args=[self.planting.pk]),
+        )
+        self.planting.refresh_from_db()
+        self.assertTrue(self.planting.harvest_complete)
+        self.assertEqual(self.planting.status, "fully_harvested")
+
     def test_harvest_delete_is_blocked_when_referenced_by_an_order(self):
         from apps.customers.models import Customer
         from apps.sales.models import Order, OrderItem

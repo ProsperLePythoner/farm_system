@@ -297,13 +297,6 @@
     padding: .22rem .48rem;
 }
 
-.fb-status-growing { background: var(--chip-growing-bg); color: var(--chip-growing-fg); }
-.fb-status-soon,
-.fb-status-ready { background: var(--chip-open-bg); color: var(--chip-open-fg); }
-.fb-status-partial,
-.fb-status-done { background: var(--chip-done-bg); color: var(--chip-done-fg); }
-.fb-status-missed { background: var(--chip-missed-bg); color: var(--chip-missed-fg); }
-
 .fb-track {
     background-color: var(--track-bg);
     background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--grid-line) 1px);
@@ -343,11 +336,27 @@
     z-index: 2;
 }
 
-.fb-marker-growing { background: var(--status-growing); color: var(--status-growing); }
+.fb-marker-growing {
+    background: var(--planting-status-growing-color);
+    color: var(--planting-status-growing-color);
+}
+
 .fb-marker-soon,
-.fb-marker-ready { background: var(--status-open); color: var(--status-open); }
-.fb-marker-partial,
-.fb-marker-done { background: var(--status-recorded); color: var(--status-recorded); }
+.fb-marker-ready {
+    background: var(--planting-status-ready-color);
+    color: var(--planting-status-ready-color);
+}
+
+.fb-marker-partial {
+    background: var(--planting-status-partial-color);
+    color: var(--planting-status-partial-color);
+}
+
+.fb-marker-fully_harvested {
+    background: var(--planting-status-fully-harvested-color);
+    color: var(--planting-status-fully-harvested-color);
+}
+
 .fb-marker-missed { background: var(--status-missed); color: var(--status-missed); }
 
 .fb-marker-missed {
@@ -464,8 +473,9 @@
 }
 
 .fb-picking-status.fb-status-ready,
-.fb-picking-status.fb-status-soon { background: var(--status-open); }
-.fb-picking-status.fb-status-partial { background: var(--status-recorded); }
+.fb-picking-status.fb-status-soon { background: var(--planting-status-ready-color); }
+.fb-picking-status.fb-status-growing { background: var(--planting-status-growing-color); }
+.fb-picking-status.fb-status-partial { background: var(--planting-status-partial-color); }
 .fb-picking-status.fb-status-missed { background: var(--status-missed); }
 
 .fb-picking-copy {
