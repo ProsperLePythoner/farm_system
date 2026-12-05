@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     'apps.customers',
     'apps.dashboard',
     'apps.harvests',
+    'apps.notifications',
     'apps.sales',
     'apps.testing',
 ]
@@ -239,8 +240,6 @@ HARVEST_REMINDER_LEAD_DAYS = int(os.environ.get("HARVEST_REMINDER_LEAD_DAYS", "3
 
 # Orders still unpaid this many days after the order date appear in the email
 # digest. (The dashboard always lists every unpaid order.)
-PAYMENT_REMINDER_AFTER_DAYS = int(os.environ.get("PAYMENT_REMINDER_AFTER_DAYS", "7"))
-
 # Public base URL used for links inside reminder emails, e.g.
 # "https://your-domain.example". Emails omit links when it is not set.
 SITE_URL = os.environ.get("DJANGO_SITE_URL", "").rstrip("/")
@@ -250,18 +249,44 @@ SITE_URL = os.environ.get("DJANGO_SITE_URL", "").rstrip("/")
 # every request.
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 
-# Email: set EMAIL_HOST (plus the related variables) to send real mail. Without
-# EMAIL_HOST, messages are printed to the server log so nothing is sent by
-# accident during development.
+# The existing daily Vercel Cron runs all scheduled notification categories.
+PAYMENT_DUE_REMINDER_LEAD_DAYS = int(
+    os.environ.get("PAYMENT_DUE_REMINDER_LEAD_DAYS", "3")
+)
+PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS = int(
+    os.environ.get("PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS", "7")
+)
+SALES_SUMMARY_FREQUENCY = os.environ.get(
+    "SALES_SUMMARY_FREQUENCY",
+    "weekly",
+).lower()
+NOTIFICATION_MAX_ATTEMPTS = int(os.environ.get("NOTIFICATION_MAX_ATTEMPTS", "5"))
+NOTIFICATION_RETRY_BASE_SECONDS = int(
+    os.environ.get("NOTIFICATION_RETRY_BASE_SECONDS", "3600")
+)
+NOTIFICATION_STALE_ATTEMPT_MINUTES = int(
+    os.environ.get("NOTIFICATION_STALE_ATTEMPT_MINUTES", "90")
+)
+NOTIFICATION_DELIVERY_BATCH_SIZE = int(
+    os.environ.get("NOTIFICATION_DELIVERY_BATCH_SIZE", "200")
+)
+
+# Explicit backend selection supports SMTP and other Django email providers.
+# Without either an explicit backend or SMTP host, development prints emails
+# to the console instead of sending them unexpectedly.
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
-EMAIL_BACKEND = (
-    "django.core.mail.backends.smtp.EmailBackend"
-    if EMAIL_HOST
-    else "django.core.mail.backends.console.EmailBackend"
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    (
+        "django.core.mail.backends.smtp.EmailBackend"
+        if EMAIL_HOST
+        else "django.core.mail.backends.console.EmailBackend"
+    ),
 )
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() == "true"
-EMAIL_TIMEOUT = 8  # stay well inside a serverless function's time limit
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "8"))
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Farm System <no-reply@localhost>")

@@ -4,7 +4,13 @@
 
 Farm System sends automated daily email briefings to eligible users, keeping them informed about important farm operations that may require attention.
 
-Each briefing summarizes relevant harvest windows and outstanding customer payments, depending on the recipient's assigned role.
+Each briefing summarizes relevant harvest windows for the recipient.
+
+> **Current implementation:** This guide predates the centralized email
+> notification service. Its order-age payment reminders and role-based recipient
+> examples are retired. For current event notifications, due-date reminders,
+> sales summaries, permissions, retry behavior, and deployment settings, see
+> [Centralized Email Notifications](centralized_email_notifications.md).
 
 The system is designed to:
 - Notify relevant personnel about approaching harvest windows.
@@ -15,9 +21,10 @@ The system is designed to:
 
 ---
 
-## 2. Sample Email
+## 2. Historical Sample Email
 
-The following is an example of the daily briefing sent to an eligible recipient.
+The following is an archived example of the earlier daily briefing and does
+not describe current payment reminders or sales activity emails.
 
 **To:** `amina@example.test`
 
@@ -152,24 +159,25 @@ Each entry includes:
 
 | Property | Configuration |
 |---|---|
-| Frequency | Once daily |
+| Scheduler invocation | Once daily |
 | Scheduled time | 04:00 UTC |
 | East African Time | 07:00 EAT |
 | Scheduler | Vercel Cron |
-| Delivery method | Gmail SMTP |
+| Delivery method | Configured Django email backend |
 | Email format | Plain text |
 
 ### Delivery behaviour
 
-Vercel Cron triggers the notification endpoint according to its configured schedule.
+See [Centralized Email Notifications](centralized_email_notifications.md) for
+the current behavior. Vercel Cron triggers the notification endpoint once per
+day; event notifications are queued after a sales transaction commits.
 
-The endpoint executes the Django notification logic, which:
-1. Identifies eligible recipients.
-2. Evaluates relevant harvest and payment conditions.
-3. Generates recipient-specific email content.
-4. Sends the resulting messages through Gmail SMTP.
+Scheduled work includes due-date reminders, harvest briefings, periodic sales
+summaries, and retries of failed deliveries. The email service records each
+recipient attempt.
 
-The scheduled execution is expected within the configured hour; actual email delivery can take additional time.
+Vercel Hobby scheduling is daily with up to 59 minutes of invocation delay;
+actual email delivery can take additional time.
 
 ### Email format
 
@@ -184,19 +192,16 @@ They contain:
 
 ## 6. Privacy and Information Security
 
-The payment section contains potentially sensitive customer information, including:
+Payment notifications can contain sensitive customer information, including:
 - Customer names.
-- Phone numbers.
 - Outstanding payment amounts.
 - Associated order information.
 
-For this reason, payment notifications are restricted to:
-
-- Administrator
-- Farm Manager
-- Sales Manager
-
-Harvest notifications follow their own role-based permissions.
+Recipients are resolved through Django permissions. Payment notifications
+require `sales.view_payment` as well as sales-order, order-item, and customer
+view permissions. Harvest and order notifications use their corresponding
+view permissions. Inactive users, invalid email addresses, and users who have
+lost the required permissions are excluded.
 
 **Privacy consideration:** Once an email has been delivered, its contents are stored in the recipient's email account and may remain accessible even after their Farm System account permissions change.
 
@@ -213,14 +218,14 @@ Several aspects of the notification system can be adjusted without redesigning i
 | Desired change | Configuration | Location |
 |---|---|---|
 | Warn earlier or later about harvest windows | `HARVEST_REMINDER_LEAD_DAYS` | Environment variable (default: `3`) |
-| Chase unpaid orders sooner or later | `PAYMENT_REMINDER_AFTER_DAYS` | Environment variable (default: `7`) |
+| Send advance payment reminders earlier or later | `PAYMENT_DUE_REMINDER_LEAD_DAYS` | Environment variable (default: `3`) |
+| Change overdue reminder repeat interval | `PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS` | Environment variable (default: `7`) |
+| Change summary cadence | `SALES_SUMMARY_FREQUENCY` | Environment variable (`daily`, `weekly`, or `monthly`; default: `weekly`) |
 | Change the email sending time | Cron schedule | `vercel.json` |
-| Skip Sundays | Cron schedule | `vercel.json` |
 | Change the sender name | `DEFAULT_FROM_EMAIL` | Environment variable |
-| Change who receives each section | `HARVEST_RECIPIENT_ROLES`, `PAYMENT_RECIPIENT_ROLES` | Top of `reminders.py` |
-| Change the payment entry limit | `PAYMENT_LIST_LIMIT` | `reminders.py` |
+| Change who receives each category | Required Django view permissions | `apps/notifications/services.py` |
 | Change how far back unrecorded harvests are considered | `MISSED_LOOKBACK_DAYS` | `services.py` |
-| Change email wording or layout | `_harvest_lines`, `_payment_lines`, `build_digests` | `reminders.py` |
+| Change email wording or layout | Email templates | `templates/notifications/emails/` |
 
 **Note:** Changing `MISSED_LOOKBACK_DAYS` also affects the dashboard's corresponding unrecorded-harvest information.
 

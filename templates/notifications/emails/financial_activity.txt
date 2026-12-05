@@ -1,0 +1,9 @@
+{{ action }} {{ record_type_label }} #{{ record_identifier }}
+Customer: {{ customer_name }}
+{% if record_type == "payment" %}Order: #{{ order_identifier }}{% endif %}
+
+{% include "notifications/emails/_audit_value_lines.txt" with heading="Previous values" audit_values=previous %}
+
+{% include "notifications/emails/_audit_value_lines.txt" with heading="New values" audit_values=new %}
+
+This message was sent because your account has access to this sales information.

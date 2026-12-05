@@ -1,0 +1,15 @@
+Farm harvest briefing
+As of {{ today }}
+{% if open %}
+
+Harvest windows open now:
+{% for item in open %}  - {{ item.crop }} ({{ item.field }}): {{ item.window_start }} to {{ item.window_end }}. {{ item.label }}.
+{% endfor %}{% endif %}{% if imminent %}
+
+Harvest windows opening soon:
+{% for item in imminent %}  - {{ item.crop }} ({{ item.field }}): {{ item.window_start }} to {{ item.window_end }}. {{ item.label }}.
+{% endfor %}{% endif %}{% if missed %}
+
+Windows ended with no harvest recorded:
+{% for item in missed %}  - {{ item.crop }} ({{ item.field }}): {{ item.window_start }} to {{ item.window_end }}.
+{% endfor %}{% endif %}

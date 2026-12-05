@@ -1,0 +1,12 @@
+{{ heading }}:
+{% if audit_values.state == "unrecorded" %}  Not recorded
+{% elif audit_values.state == "empty" %}  No values recorded
+{% else %}
+{% for field in audit_values.fields %}  - {{ field.label }}: {{ field.value }}
+{% endfor %}{% if audit_values.items %}
+{% if audit_values.items.empty %}  - No items recorded
+{% else %}  Items:
+{% for item in audit_values.items.rows %}    - {{ item.crop }}; {{ item.quantity }}; unit price {{ item.unit_price }}; line total {{ item.line_total }}
+{% for field in item.extra_fields %}      {{ field.label }}: {{ field.value }}
+{% endfor %}{% endfor %}{% endif %}{% endif %}{% if not audit_values.fields and not audit_values.items %}  No user-facing values recorded
+{% endif %}{% endif %}

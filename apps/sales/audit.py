@@ -1,6 +1,10 @@
 """Focused audit snapshots for sales orders and payments."""
 
+import logging
+
 from .models import FinancialAuditLog
+
+logger = logging.getLogger(__name__)
 
 
 def order_audit_snapshot(order):
@@ -64,7 +68,7 @@ def record_financial_audit(
             for key in changed_keys
         }
 
-    return FinancialAuditLog.objects.create(
+    audit_entry = FinancialAuditLog.objects.create(
         actor=user,
         actor_username=user.get_username(),
         action=action,
@@ -78,3 +82,13 @@ def record_financial_audit(
         new_values=new_values,
         description=description,
     )
+    try:
+        from apps.notifications.services import queue_audit_notification
+
+        queue_audit_notification(audit_entry)
+    except Exception:
+        logger.exception(
+            "Could not connect notification service to financial audit entry id=%s",
+            audit_entry.pk,
+        )
+    return audit_entry

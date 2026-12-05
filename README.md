@@ -536,7 +536,8 @@ This is a simplified overview; the exact files may evolve as the project develop
 | [User Roles](docs/user_roles_and_permissions.md) | Instructions for using the application, organised by role and workflow. |
 | [UI Architecture](docs/agribusiness_ui_architecture.md) | Frontend styling architecture, themes, and display preferences. |
 | [Database Design](docs/database_design.md) | Data models and their relationships. |
-| [Email Briefing Cron](docs/email_briefing_details_and_customizations_guide.md) | Daily automatic email service for farm alerts.
+| [Email Notifications](docs/maintenance/centralized_email_notifications.md) | Notification types, permissions, delivery retries, email setup, and Vercel scheduling. |
+| [Email Briefing Archive](docs/email_briefing_details_and_customizations_guide.md) | Historical harvest briefing notes. |
 | [Deployment](docs/agribusiness_vercel_deployment_checklist.md) | Deployment configuration details. |
 | [Architecture](docs/architecture.md) | Application structure and architectural decisions. |
 | [Business Rules](docs/business_rules.md) | Core operational rules and calculations. |

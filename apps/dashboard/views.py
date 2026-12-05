@@ -12,7 +12,7 @@ from django.views.generic import TemplateView
 
 from apps.accounts.permissions import ApplicationRoleRequiredMixin
 
-from .reminders import send_daily_digests
+from apps.notifications.services import run_scheduled_notifications
 from .services import build_dashboard
 
 
@@ -60,7 +60,7 @@ class DashboardPanelsView(LoginRequiredMixin, ApplicationRoleRequiredMixin, View
 
 
 class DailyDigestCronView(View):
-    """Send the daily reminder emails when called by the scheduler.
+    """Run scheduled notifications when called by Vercel Cron.
 
     Vercel Cron issues a ``GET`` and, when a ``CRON_SECRET`` environment
     variable exists, adds ``Authorization: Bearer <secret>``. With no secret
@@ -76,7 +76,7 @@ class DailyDigestCronView(View):
         expected = f"Bearer {secret}"
         if not secret or not hmac.compare_digest(supplied.encode(), expected.encode()):
             return JsonResponse({"detail": "Forbidden"}, status=403)
-        result = send_daily_digests()
+        result = run_scheduled_notifications()
         # A non-2xx status makes a failed run show up as failed in Vercel's
         # Cron Jobs page and logs instead of looking like a success.
         status = 502 if result["failed"] else 200

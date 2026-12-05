@@ -1,0 +1,13 @@
+{% load humanize %}
+Sales summary
+Reporting period: {{ period_label }}
+
+Sales recorded by order date: TSh {{ sales_total|floatformat:2|intcomma }}
+Orders recorded: {{ order_count|intcomma }}
+{% if includes_payment_details %}
+Payments collected by payment date: TSh {{ collections_total|floatformat:2|intcomma }}
+Outstanding receivables at period end: TSh {{ outstanding_as_of_end|floatformat:2|intcomma }}
+Overdue receivables at period end: TSh {{ overdue_as_of_end|floatformat:2|intcomma }}
+{% else %}
+Payment and receivables figures are omitted because your account does not have payment access.
+{% endif %}

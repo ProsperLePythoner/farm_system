@@ -1,0 +1,11 @@
+{% load humanize %}
+Payment due-date reminder
+
+Customer: {{ customer_name }}
+Order: #{{ order_identifier }}
+Status: {{ reminder_label }}
+Payment due date: {{ due_date }}
+Outstanding balance: TSh {{ outstanding_balance|floatformat:2|intcomma }}
+
+This reminder is based on the order's current payment due date. Partial payments
+are reflected in the outstanding balance above.

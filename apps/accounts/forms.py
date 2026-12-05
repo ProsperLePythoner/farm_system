@@ -9,7 +9,7 @@ from .roles import ROLE_ADMINISTRATOR, ROLE_NAMES
 
 User = get_user_model()
 
-EMAIL_HELP = "Optional. Used for the daily farm briefing email."
+EMAIL_HELP = "Optional. Used for email notifications allowed by your access permissions."
 
 
 class EmailNormalizationMixin:
