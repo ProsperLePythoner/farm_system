@@ -1,0 +1,80 @@
+"""Focused audit snapshots for sales orders and payments."""
+
+from .models import FinancialAuditLog
+
+
+def order_audit_snapshot(order):
+    return {
+        "customer_id": order.customer_id,
+        "customer_name": order.customer.customer_name,
+        "order_date": order.order_date.isoformat(),
+        "payment_due_date": (
+            order.payment_due_date.isoformat() if order.payment_due_date else None
+        ),
+        "total_amount": str(order.total_amount),
+        "items": [
+            {
+                "id": item.pk,
+                "crop_id": item.crop_id,
+                "crop_name": item.crop.crop_name,
+                "harvest_id": item.harvest_id,
+                "quantity": str(item.quantity),
+                "unit": item.unit,
+                "unit_price": str(item.unit_price),
+                "line_total": str(item.line_total),
+            }
+            for item in order.items.select_related("crop").order_by("pk")
+        ],
+    }
+
+
+def payment_audit_snapshot(payment):
+    return {
+        "amount_paid": str(payment.amount_paid),
+        "payment_date": payment.payment_date.isoformat(),
+    }
+
+
+def record_financial_audit(
+    *,
+    user,
+    action,
+    record_type,
+    record_identifier,
+    description,
+    previous_values=None,
+    new_values=None,
+    customer=None,
+    order=None,
+):
+    previous_values = previous_values or {}
+    new_values = new_values or {}
+    if action == FinancialAuditLog.ACTION_UPDATED:
+        changed_keys = {
+            key
+            for key in previous_values.keys() | new_values.keys()
+            if previous_values.get(key) != new_values.get(key)
+        }
+        previous_values = {
+            key: previous_values.get(key)
+            for key in changed_keys
+        }
+        new_values = {
+            key: new_values.get(key)
+            for key in changed_keys
+        }
+
+    return FinancialAuditLog.objects.create(
+        actor=user,
+        actor_username=user.get_username(),
+        action=action,
+        record_type=record_type,
+        record_identifier=str(record_identifier),
+        customer=customer,
+        customer_identifier=str(customer.pk) if customer else "",
+        order=order,
+        order_identifier=str(order.pk) if order else "",
+        previous_values=previous_values,
+        new_values=new_values,
+        description=description,
+    )

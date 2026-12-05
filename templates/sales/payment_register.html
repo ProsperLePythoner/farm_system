@@ -1,0 +1,111 @@
+{% extends "base/base.html" %}
+{% load humanize static %}
+
+{% block title %}Payment Register{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Payment Register</h1>
+        <p>Payments received across customers and orders.</p>
+    </div>
+</div>
+
+<form class="filter-card" method="get" action="{% url 'sales:payment-register' %}">
+    <div>
+        <label for="{{ filter_form.period.id_for_label }}">{{ filter_form.period.label }}</label>
+        {{ filter_form.period }}
+        {{ filter_form.period.errors }}
+        <p class="report-period-hint" id="period-explanation" aria-live="polite">{{ period_explanation }}</p>
+    </div>
+    <div class="payment-register-fields" id="custom-period-fields" {% if selected_period != "custom" %}hidden{% endif %}>
+        <div>
+            <label for="{{ filter_form.start_date.id_for_label }}">{{ filter_form.start_date.label }}</label>
+            {{ filter_form.start_date }}
+            {{ filter_form.start_date.errors }}
+        </div>
+        <div>
+            <label for="{{ filter_form.end_date.id_for_label }}">{{ filter_form.end_date.label }}</label>
+            {{ filter_form.end_date }}
+            {{ filter_form.end_date.errors }}
+        </div>
+    </div>
+    <div class="payment-register-fields">
+        <div>
+            <label for="{{ filter_form.customer.id_for_label }}">Customer</label>
+            {{ filter_form.customer }}
+            {{ filter_form.customer.errors }}
+        </div>
+        <div>
+            <label for="{{ filter_form.order.id_for_label }}">{{ filter_form.order.label }}</label>
+            {{ filter_form.order }}
+            {{ filter_form.order.errors }}
+        </div>
+        <div>
+            <label for="{{ filter_form.search.id_for_label }}">{{ filter_form.search.label }}</label>
+            {{ filter_form.search }}
+            <small>{{ filter_form.search.help_text }}</small>
+        </div>
+    </div>
+    {{ filter_form.non_field_errors }}
+    <div class="form-actions">
+        <button class="button" type="submit">Apply filters</button>
+        <button class="button button-secondary" type="submit" formaction="{% url 'sales:payment-register-export' %}">Export payments CSV</button>
+        <a class="button button-secondary" href="{% url 'sales:payment-register' %}">Clear filters</a>
+    </div>
+</form>
+
+{{ period_ranges|json_script:"reporting-period-ranges" }}
+
+<section class="payment-register-total" aria-label="Filtered payment total">
+    <h2>Money collected during the selected payment-date period</h2>
+    <p>TSh {{ payment_total|floatformat:2|intcomma }}</p>
+</section>
+
+{% if payments %}
+<div class="table-scroll" role="region" aria-label="Payment register" tabindex="0">
+    <table>
+        <thead>
+            <tr>
+                <th>Payment date</th>
+                <th>Customer</th>
+                <th>Order</th>
+                <th>Amount</th>
+                {% if perms.sales.change_payment or perms.sales.delete_payment %}
+                <th>Actions</th>
+                {% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for payment in payments %}
+            <tr>
+                <td>{{ payment.payment_date }}</td>
+                <td>{{ payment.order.customer.customer_name }}</td>
+                <td><a href="{% url 'sales:order-detail' payment.order_id %}">#{{ payment.order_id }}</a></td>
+                <td>TSh {{ payment.amount_paid|floatformat:2|intcomma }}</td>
+                {% if perms.sales.change_payment or perms.sales.delete_payment %}
+                <td class="action-links">
+                    {% if perms.sales.change_payment %}
+                    <a class="button button-secondary button-small" href="{% url 'sales:payment-update' payment.order_id payment.pk %}">Edit</a>
+                    {% endif %}
+                    {% if perms.sales.delete_payment %}
+                    <a class="button button-danger button-small" href="{% url 'sales:payment-delete' payment.order_id payment.pk %}">Delete</a>
+                    {% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% include "base/pagination.html" with label="payments" querystring=pagination_query %}
+{% elif filters_active %}
+<div class="empty-state"><p>No payments match the selected filters.</p></div>
+{% else %}
+<div class="empty-state"><p>No payment records have been recorded yet.</p></div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sales-report-period.js' %}" defer></script>
+{% endblock %}

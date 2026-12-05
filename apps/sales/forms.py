@@ -1,17 +1,33 @@
 """Forms and inline formset validation for orders and their line items."""
 
 from django import forms
+from django.contrib.auth import get_user_model
 from django.forms import BaseInlineFormSet, inlineformset_factory
 from django.utils import timezone
 
 from apps.harvests.models import Harvest
 from apps.customers.models import Customer
-from .models import Order, OrderItem, Payment
+from .models import FinancialAuditLog, Order, OrderItem, Payment
+
+
+REPORTING_PERIOD_CHOICES = (
+    ("this_month", "This month"),
+    ("previous_month", "Previous month"),
+    ("this_quarter", "This quarter"),
+    ("this_year", "This year"),
+    ("previous_year", "Previous year"),
+    ("custom", "Custom dates"),
+)
 
 
 class OrderFilterForm(forms.Form):
     """Validated query parameters for the sales order list."""
 
+    period = forms.ChoiceField(
+        choices=REPORTING_PERIOD_CHOICES,
+        initial="this_month",
+        label="Order date period",
+    )
     start_date = forms.DateField(
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}),
@@ -39,10 +55,153 @@ class OrderFilterForm(forms.Form):
 
     def clean(self):
         cleaned_data = super().clean()
-        start_date = cleaned_data.get("start_date")
-        end_date = cleaned_data.get("end_date")
-        if start_date and end_date and start_date > end_date:
-            raise forms.ValidationError("Start date cannot be later than end date.")
+        if cleaned_data.get("period") == "custom":
+            start_date = cleaned_data.get("start_date")
+            end_date = cleaned_data.get("end_date")
+            if not start_date:
+                self.add_error("start_date", "Enter a start date for the custom period.")
+            if not end_date:
+                self.add_error("end_date", "Enter an end date for the custom period.")
+            if start_date and end_date and start_date > end_date:
+                raise forms.ValidationError("Start date cannot be later than end date.")
+        return cleaned_data
+
+
+class SalesReportPeriodForm(forms.Form):
+    PERIOD_CHOICES = REPORTING_PERIOD_CHOICES
+
+    period = forms.ChoiceField(
+        choices=PERIOD_CHOICES,
+        initial="this_month",
+        label="Reporting period",
+    )
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="From",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To",
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("period") == "custom":
+            start_date = cleaned_data.get("start_date")
+            end_date = cleaned_data.get("end_date")
+            if not start_date:
+                self.add_error("start_date", "Enter a start date for the custom period.")
+            if not end_date:
+                self.add_error("end_date", "Enter an end date for the custom period.")
+            if start_date and end_date and start_date > end_date:
+                raise forms.ValidationError("Start date cannot be later than end date.")
+        return cleaned_data
+
+
+class PaymentRegisterFilterForm(forms.Form):
+    period = forms.ChoiceField(
+        choices=SalesReportPeriodForm.PERIOD_CHOICES,
+        initial="this_month",
+        label="Payment period",
+    )
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="From payment date",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To payment date",
+    )
+    customer = forms.ModelChoiceField(
+        queryset=Customer.objects.order_by("customer_name", "pk"),
+        required=False,
+        empty_label="All customers",
+    )
+    order = forms.IntegerField(
+        required=False,
+        min_value=1,
+        max_value=2147483647,
+        label="Order number",
+        widget=forms.NumberInput(attrs={"min": "1", "max": "2147483647", "step": "1"}),
+    )
+    search = forms.CharField(
+        required=False,
+        max_length=100,
+        label="Search",
+        help_text="Customer name or order number.",
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("period") == "custom":
+            start_date = cleaned_data.get("start_date")
+            end_date = cleaned_data.get("end_date")
+            if not start_date:
+                self.add_error("start_date", "Enter a start date for the custom period.")
+            if not end_date:
+                self.add_error("end_date", "Enter an end date for the custom period.")
+            if start_date and end_date and start_date > end_date:
+                raise forms.ValidationError("Start date cannot be later than end date.")
+        return cleaned_data
+
+
+class FinancialAuditFilterForm(forms.Form):
+    period = forms.ChoiceField(
+        choices=SalesReportPeriodForm.PERIOD_CHOICES,
+        initial="this_month",
+        label="Audit period",
+    )
+    start_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="From",
+    )
+    end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        label="To",
+    )
+    actor = forms.ModelChoiceField(
+        queryset=get_user_model().objects.order_by("username", "pk"),
+        required=False,
+        empty_label="All users",
+        label="Acting user",
+    )
+    action = forms.ChoiceField(
+        required=False,
+        choices=(("", "All actions"),) + FinancialAuditLog.ACTION_CHOICES,
+    )
+    record_type = forms.ChoiceField(
+        required=False,
+        choices=(("", "All record types"),) + FinancialAuditLog.RECORD_CHOICES,
+        label="Record type",
+    )
+    customer = forms.ModelChoiceField(
+        queryset=Customer.objects.order_by("customer_name", "pk"),
+        required=False,
+        empty_label="All customers",
+    )
+    order_identifier = forms.IntegerField(
+        required=False,
+        min_value=1,
+        label="Order number",
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("period") == "custom":
+            start_date = cleaned_data.get("start_date")
+            end_date = cleaned_data.get("end_date")
+            if not start_date:
+                self.add_error("start_date", "Enter a start date for the custom period.")
+            if not end_date:
+                self.add_error("end_date", "Enter an end date for the custom period.")
+            if start_date and end_date and start_date > end_date:
+                raise forms.ValidationError("Start date cannot be later than end date.")
         return cleaned_data
 
 

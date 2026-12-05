@@ -1,0 +1,83 @@
+.financial-audit-table {
+    table-layout: fixed;
+}
+
+.financial-audit-table th {
+    white-space: normal;
+}
+
+.financial-audit-table th:nth-child(1) { width: 9%; }
+.financial-audit-table th:nth-child(2) { width: 8%; }
+.financial-audit-table th:nth-child(3) { width: 14%; }
+.financial-audit-table th:nth-child(4) { width: 16%; }
+.financial-audit-table th:nth-child(5) { width: 13%; }
+.financial-audit-table th:nth-child(6),
+.financial-audit-table th:nth-child(7) { width: 20%; }
+
+.financial-audit-table .audit-values-cell {
+    max-width: 22rem;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}
+
+.audit-value-heading {
+    display: block;
+    margin-bottom: .35rem;
+}
+
+.audit-value-list,
+.audit-item-extra {
+    display: grid;
+    gap: .2rem .65rem;
+    grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
+    margin: 0;
+}
+
+.audit-value-list dt,
+.audit-item-extra dt {
+    color: var(--ink-2);
+    font-weight: 600;
+}
+
+.audit-value-list dd,
+.audit-item-extra dd {
+    margin: 0;
+    min-width: 0;
+}
+
+.audit-empty-value {
+    color: var(--ink-2);
+    font-style: italic;
+}
+
+.audit-items {
+    margin-top: .5rem;
+}
+
+.audit-items summary {
+    color: var(--color-link);
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.audit-items-scroll {
+    margin-top: .5rem;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.audit-items table {
+    font-size: .85rem;
+    min-width: 28rem;
+}
+
+.audit-items th,
+.audit-items td {
+    padding: .45rem .55rem;
+    white-space: normal;
+}
+
+.audit-item-extra {
+    font-size: .8rem;
+    margin-top: .35rem;
+}

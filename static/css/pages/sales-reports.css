@@ -1,0 +1,66 @@
+.report-period-form,
+.report-section {
+    background: var(--color-surface);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    margin: 1rem 0;
+    padding: 1rem;
+}
+
+.report-period-fields,
+.report-kpis {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.report-period-fields[hidden] {
+    display: none;
+}
+
+.report-period-fields:not([hidden]) {
+    margin-top: 1rem;
+}
+
+.report-period-hint,
+.report-section > p {
+    color: var(--ink-2);
+}
+
+.report-kpi {
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+    min-width: 0;
+    padding: 1rem;
+}
+
+.report-kpi h3 {
+    color: var(--ink-2);
+    font-size: .9rem;
+    margin-bottom: .35rem;
+}
+
+.report-kpi p {
+    color: var(--ink);
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.report-kpi small {
+    color: var(--ink-2);
+    display: block;
+    margin-top: .35rem;
+}
+
+.report-section h2 {
+    margin-bottom: .85rem;
+}
+
+.report-section table {
+    width: 100%;
+}
+

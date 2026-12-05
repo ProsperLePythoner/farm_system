@@ -249,6 +249,10 @@ Conceptual relationship:
 
 `Order → Payment`
 
+The Financial Audit History page presents saved order and payment snapshots
+with readable labels, dates, TSh amounts, and expandable order-item tables.
+This changes presentation only; stored audit values remain unchanged.
+
 #### `Order`
 
 Represents a customer's order.

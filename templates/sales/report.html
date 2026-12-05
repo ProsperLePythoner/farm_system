@@ -1,0 +1,155 @@
+{% extends "base/base.html" %}
+{% load humanize static %}
+
+{% block title %}Sales Reports{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/sales-reports.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Sales Reports</h1>
+        <p>Sales activity, collections, receivables, and crop performance.</p>
+    </div>
+</div>
+
+<form class="report-period-form" method="get" action="{% url 'sales:reports' %}">
+    <div>
+        <label for="{{ period_form.period.id_for_label }}">{{ period_form.period.label }}</label>
+        {{ period_form.period }}
+        {{ period_form.period.errors }}
+        <p class="report-period-hint" id="period-explanation" aria-live="polite">{{ period_explanation }}</p>
+    </div>
+    <div class="report-period-fields" id="custom-period-fields" {% if selected_period != "custom" %}hidden{% endif %}>
+        <div>
+            <label for="{{ period_form.start_date.id_for_label }}">{{ period_form.start_date.label }}</label>
+            {{ period_form.start_date }}
+            {{ period_form.start_date.errors }}
+        </div>
+        <div>
+            <label for="{{ period_form.end_date.id_for_label }}">{{ period_form.end_date.label }}</label>
+            {{ period_form.end_date }}
+            {{ period_form.end_date.errors }}
+        </div>
+    </div>
+    {{ period_form.non_field_errors }}
+    <div class="form-actions">
+        <button class="button" type="submit">Update report</button>
+        {% if report %}
+        <button class="button button-secondary" type="submit" formaction="{% url 'sales:report-export' %}">Export report CSV</button>
+        {% endif %}
+    </div>
+</form>
+
+{{ period_ranges|json_script:"reporting-period-ranges" }}
+
+{% if report %}
+<section class="report-section" aria-labelledby="sales-summary-title">
+    <h2 id="sales-summary-title">Sales performance</h2>
+    <div class="report-kpis">
+        <article class="report-kpi">
+            <h3>Total sales</h3>
+            <p>TSh {{ report.total_sales|floatformat:2|intcomma }}</p>
+            <small>Orders dated within the reporting period</small>
+        </article>
+        <article class="report-kpi">
+            <h3>Orders</h3>
+            <p>{{ report.order_count|intcomma }}</p>
+        </article>
+        <article class="report-kpi">
+            <h3>Average order value</h3>
+            <p>TSh {{ report.average_order_value|floatformat:2|intcomma }}</p>
+        </article>
+        {% if perms.sales.view_payment %}
+        <article class="report-kpi">
+            <h3>Collections</h3>
+            <p>TSh {{ report.collections_total|floatformat:2|intcomma }}</p>
+            <small>{{ report.payment_count }} payment{{ report.payment_count|pluralize }} received in this period</small>
+        </article>
+        {% endif %}
+    </div>
+    {% if not report.has_sales and not report.has_collections %}
+    <p class="empty-state">No sales or collections were recorded during this period.</p>
+    {% elif not report.has_sales %}
+    <p class="empty-state">No orders were recorded during this period.</p>
+    {% endif %}
+</section>
+
+{% if perms.sales.view_payment %}
+<section class="report-section" aria-labelledby="receivables-title">
+    <h2 id="receivables-title">Outstanding receivables</h2>
+    <div class="report-kpis">
+        <article class="report-kpi">
+            <h3>Current outstanding on period orders</h3>
+            <p>TSh {{ report.current_period_outstanding|floatformat:2|intcomma }}</p>
+            <small>Current balances for orders dated in the selected period</small>
+        </article>
+        <article class="report-kpi">
+            <h3>Outstanding as of {{ report.period.end }}</h3>
+            <p>TSh {{ report.outstanding_as_of_end|floatformat:2|intcomma }}</p>
+            <small>Orders on or before period end, less payments recorded by then</small>
+        </article>
+        <article class="report-kpi">
+            <h3>Overdue as of {{ report.period.end }}</h3>
+            <p>TSh {{ report.overdue_as_of_end|floatformat:2|intcomma }}</p>
+            <small>Outstanding orders with a due date before period end</small>
+        </article>
+    </div>
+</section>
+{% endif %}
+
+<section class="report-section" aria-labelledby="crop-sales-title">
+    <h2 id="crop-sales-title">Sales by crop</h2>
+    {% if report.crop_breakdown %}
+    <div class="table-scroll" role="region" aria-label="Crop sales breakdown" tabindex="0">
+        <table>
+            <thead>
+                <tr><th>Crop</th><th>Quantity sold</th><th>Sales value</th><th>Share of sales</th></tr>
+            </thead>
+            <tbody>
+                {% for crop in report.crop_breakdown %}
+                <tr>
+                    <td>{{ crop.crop__crop_name }}</td>
+                    <td>{{ crop.quantity_sold|floatformat:2|intcomma }} {{ crop.unit }}</td>
+                    <td>TSh {{ crop.sales_value|floatformat:2|intcomma }}</td>
+                    <td>{{ crop.share_percent|floatformat:1 }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state">No crop sales were recorded during this period.</p>
+    {% endif %}
+</section>
+
+<section class="report-section" aria-labelledby="monthly-trend-title">
+    <h2 id="monthly-trend-title">Monthly trend</h2>
+    <p>Sales are grouped by order date; collections are grouped separately by payment date.</p>
+    <div class="table-scroll" role="region" aria-label="Monthly sales and collections" tabindex="0">
+        <table>
+            <thead>
+                <tr><th>Month</th><th>Sales</th>{% if perms.sales.view_payment %}<th>Collections</th>{% endif %}</tr>
+            </thead>
+            <tbody>
+                {% for month in report.monthly_trend %}
+                <tr>
+                    <td>{{ month.month|date:"F Y" }}</td>
+                    <td>TSh {{ month.sales|floatformat:2|intcomma }}</td>
+                    {% if perms.sales.view_payment %}
+                    <td>TSh {{ month.collections|floatformat:2|intcomma }}</td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sales-report-period.js' %}" defer></script>
+{% endblock %}

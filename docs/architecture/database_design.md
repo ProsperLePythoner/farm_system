@@ -71,6 +71,11 @@ key automatically unless one is explicitly declared.
 
 - Belongs to one order and stores payment amount and date.
 
+Sales reporting uses order dates for sales value and payment dates independently
+for collections. Historical receivables use order totals with payments recorded
+on or before the selected period end; overdue balances additionally require a
+due date before that end date and a remaining balance.
+
 ## Relationship summary
 
 ```text

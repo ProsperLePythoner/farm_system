@@ -43,6 +43,9 @@
         {% if perms.sales.view_order %}
         <a href="{% url 'sales:order-list' %}">{% include "base/icon.html" with icon="payments" %}Sales Orders</a>
         {% endif %}
+        {% if perms.sales.view_order and perms.sales.view_orderitem and perms.customers.view_customer %}
+        <a href="{% url 'sales:reports' %}">{% include "base/icon.html" with icon="analytics" %}Sales Reports</a>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

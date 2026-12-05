@@ -85,8 +85,32 @@
             {% if perms.sales.view_order %}
             <li>
                 <a href="{% url 'sales:order-list' %}"
-                   {% if request.resolver_match.app_name == "sales" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">point_of_sale</span>Sales
+                   {% if request.resolver_match.app_name == "sales" and request.resolver_match.url_name != "reports" and request.resolver_match.url_name != "payment-register" and request.resolver_match.url_name != "financial-audit" %}aria-current="page"{% endif %}>
+                    <span class="material-symbols-outlined" aria-hidden="true">point_of_sale</span>Sales Orders
+                </a>
+            </li>
+            {% endif %}
+            {% if perms.sales.view_order and perms.sales.view_orderitem and perms.customers.view_customer %}
+            <li>
+                <a href="{% url 'sales:reports' %}"
+                   {% if request.resolver_match.url_name == "reports" %}aria-current="page"{% endif %}>
+                    <span class="material-symbols-outlined" aria-hidden="true">analytics</span>Sales Reports
+                </a>
+            </li>
+            {% endif %}
+            {% if perms.sales.view_payment and perms.sales.view_order and perms.customers.view_customer %}
+            <li>
+                <a href="{% url 'sales:payment-register' %}"
+                   {% if request.resolver_match.url_name == "payment-register" %}aria-current="page"{% endif %}>
+                    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Payment Register
+                </a>
+            </li>
+            {% endif %}
+            {% if perms.sales.view_sales_audit %}
+            <li>
+                <a href="{% url 'sales:financial-audit' %}"
+                   {% if request.resolver_match.url_name == "financial-audit" %}aria-current="page"{% endif %}>
+                    <span class="material-symbols-outlined" aria-hidden="true">history</span>Financial Audit
                 </a>
             </li>
             {% endif %}

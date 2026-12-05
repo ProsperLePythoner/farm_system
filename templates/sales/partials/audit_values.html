@@ -1,0 +1,63 @@
+<strong class="audit-value-heading">{{ presentation.heading }}</strong>
+{% if presentation.state == "unrecorded" %}
+    <span class="audit-empty-value">Not recorded</span>
+{% elif presentation.state == "empty" %}
+    <span class="audit-empty-value">No values recorded</span>
+{% else %}
+    {% if presentation.fields %}
+    <dl class="audit-value-list">
+        {% for field in presentation.fields %}
+        <dt>{{ field.label }}</dt>
+        <dd>{{ field.value }}</dd>
+        {% endfor %}
+    </dl>
+    {% endif %}
+    {% if presentation.items %}
+        {% if presentation.items.empty %}
+            {% if presentation.items.fallback %}
+            <p>Items: {{ presentation.items.fallback }}</p>
+            {% else %}
+            <p class="audit-empty-value">No items recorded</p>
+            {% endif %}
+        {% else %}
+        <details class="audit-items">
+            <summary>Items ({{ presentation.items.rows|length }})</summary>
+            <div class="audit-items-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Crop</th>
+                            <th>Quantity</th>
+                            <th>Unit price</th>
+                            <th>Line total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in presentation.items.rows %}
+                        <tr>
+                            <td>
+                                {{ item.crop }}
+                                {% if item.extra_fields %}
+                                <dl class="audit-item-extra">
+                                    {% for field in item.extra_fields %}
+                                    <dt>{{ field.label }}</dt>
+                                    <dd>{{ field.value }}</dd>
+                                    {% endfor %}
+                                </dl>
+                                {% endif %}
+                            </td>
+                            <td>{{ item.quantity }}</td>
+                            <td>{{ item.unit_price }}</td>
+                            <td>{{ item.line_total }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        {% endif %}
+    {% endif %}
+    {% if not presentation.fields and not presentation.items %}
+    <span class="audit-empty-value">No user-facing values recorded</span>
+    {% endif %}
+{% endif %}

@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -12,13 +13,15 @@ from django.utils import timezone
 class OrderQuerySet(models.QuerySet):
     """Order queries that can compute money totals inside the database."""
 
-    def with_totals(self):
+    def with_totals(self, as_of=None):
         """Annotate ``annotated_total``, ``annotated_paid`` and ``annotated_balance``.
 
         The totals are summed by the database in one query, instead of loading
         every item and payment row of every order into Python. Two correlated
         sub-queries are used on purpose: joining items and payments in a single
         query would repeat each payment once per item and inflate the sums.
+        When ``as_of`` is supplied, only payments recorded on or before that
+        date contribute to the annotated paid total.
 
         ``Order.total_amount``, ``total_paid`` and ``outstanding_balance``
         transparently use these values when present, so templates do not change.
@@ -34,8 +37,11 @@ class OrderQuerySet(models.QuerySet):
             )
             .values("total")
         )
+        payment_rows = Payment.objects.filter(order=OuterRef("pk"))
+        if as_of is not None:
+            payment_rows = payment_rows.filter(payment_date__lte=as_of)
         payments = (
-            Payment.objects.filter(order=OuterRef("pk"))
+            payment_rows
             .order_by()
             .values("order")
             .annotate(total=Sum("amount_paid"))
@@ -50,6 +56,10 @@ class OrderQuerySet(models.QuerySet):
     def with_outstanding_balance(self):
         """Orders whose recorded payments do not yet cover their total."""
         return self.with_totals().filter(annotated_balance__gt=0)
+
+    def with_outstanding_balance_as_of(self, as_of):
+        """Orders with a positive balance using payments recorded by ``as_of``."""
+        return self.with_totals(as_of=as_of).filter(annotated_balance__gt=0)
 
 MONEY = DecimalField(max_digits=16, decimal_places=2)
 
@@ -302,3 +312,76 @@ class Payment(models.Model):
         return (
             f"Payment received: Tsh.{self.amount_paid}, for {self.order}"
         )
+
+
+class FinancialAuditLog(models.Model):
+    ACTION_CREATED = "created"
+    ACTION_UPDATED = "updated"
+    ACTION_DELETED = "deleted"
+    ACTION_CHOICES = (
+        (ACTION_CREATED, "Created"),
+        (ACTION_UPDATED, "Updated"),
+        (ACTION_DELETED, "Deleted"),
+    )
+    RECORD_ORDER = "order"
+    RECORD_PAYMENT = "payment"
+    RECORD_CHOICES = (
+        (RECORD_ORDER, "Sales order"),
+        (RECORD_PAYMENT, "Payment"),
+    )
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sales_financial_audit_entries",
+    )
+    actor_username = models.CharField(max_length=150)
+    action = models.CharField(max_length=10, choices=ACTION_CHOICES)
+    record_type = models.CharField(max_length=10, choices=RECORD_CHOICES)
+    record_identifier = models.CharField(max_length=64)
+    customer = models.ForeignKey(
+        "customers.Customer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sales_financial_audit_entries",
+    )
+    customer_identifier = models.CharField(max_length=64, blank=True)
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="financial_audit_entries",
+    )
+    order_identifier = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    previous_values = models.JSONField(null=True, blank=True)
+    new_values = models.JSONField(null=True, blank=True)
+    description = models.CharField(max_length=255)
+
+    class Meta:
+        default_permissions = ()
+        permissions = (
+            ("view_sales_audit", "Can view sales financial audit history"),
+        )
+        ordering = ("-created_at", "-pk")
+        indexes = (
+            models.Index(fields=("created_at", "action")),
+            models.Index(fields=("record_type", "record_identifier")),
+            models.Index(fields=("order_identifier",)),
+            models.Index(fields=("customer_identifier",)),
+        )
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Financial audit records cannot be modified.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Financial audit records cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.get_action_display()} {self.get_record_type_display()} #{self.record_identifier}"

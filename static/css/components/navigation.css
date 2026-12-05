@@ -58,6 +58,39 @@
     color: var(--ink-2);
 }
 
+.payment-register-fields {
+    display: grid;
+    gap: .75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+#custom-period-fields[hidden] {
+    display: none;
+}
+
+#custom-period-fields:not([hidden]) {
+    margin-top: .75rem;
+}
+
+.payment-register-total {
+    background: var(--color-surface);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-card);
+    margin: 1rem 0;
+    padding: 1rem;
+}
+
+.payment-register-total h2 {
+    font-size: 1rem;
+}
+
+.payment-register-total p {
+    color: var(--ink);
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin: 0;
+}
+
 @media (max-width: 600px) {
     .filter-row {
         grid-template-columns: 1fr;

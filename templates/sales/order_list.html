@@ -1,5 +1,5 @@
 {% extends "base/base.html" %}
-{% load humanize %}
+{% load humanize static %}
 
 {% block title %}Sales Orders{% endblock %}
 
@@ -19,17 +19,23 @@
 </div>
 
 <form class="filter-card" method="get" action="{% url 'sales:order-list' %}">
-    <div class="filter-grid">
-        <div class="filter-row">
-            <div>
-                <label for="{{ filter_form.start_date.id_for_label }}">{{ filter_form.start_date.label }}</label>
-                {{ filter_form.start_date }}
-            </div>
-            <div>
-                <label for="{{ filter_form.end_date.id_for_label }}">{{ filter_form.end_date.label }}</label>
-                {{ filter_form.end_date }}
-            </div>
+    <div>
+        <label for="{{ filter_form.period.id_for_label }}">{{ filter_form.period.label }}</label>
+        {{ filter_form.period }}
+        {{ filter_form.period.errors }}
+        <p class="filter-summary" id="period-explanation" aria-live="polite">{{ period_explanation }}</p>
+    </div>
+    <div class="payment-register-fields" id="custom-period-fields" {% if selected_period != "custom" %}hidden{% endif %}>
+        <div>
+            <label for="{{ filter_form.start_date.id_for_label }}">{{ filter_form.start_date.label }}</label>
+            {{ filter_form.start_date }}
         </div>
+        <div>
+            <label for="{{ filter_form.end_date.id_for_label }}">{{ filter_form.end_date.label }}</label>
+            {{ filter_form.end_date }}
+        </div>
+    </div>
+    <div class="filter-grid">
         <div class="filter-row">
             <div>
                 <label for="{{ filter_form.customer.id_for_label }}">{{ filter_form.customer.label }}</label>
@@ -46,16 +52,21 @@
     {% if filter_form.non_field_errors or filter_form.errors %}
         <div class="form-errors" role="alert">
             {{ filter_form.non_field_errors }}
+            {{ filter_form.period.errors }}
             {{ filter_form.start_date.errors }}
             {{ filter_form.end_date.errors }}
             {{ filter_form.customer.errors }}
+            {{ filter_form.payment.errors }}
         </div>
     {% endif %}
     <div class="form-actions">
         <button class="button" type="submit">Apply filters</button>
+        <button class="button button-secondary" type="submit" formaction="{% url 'sales:order-export' %}">Export orders CSV</button>
         <a class="button button-secondary" href="{% url 'sales:order-list' %}">Clear filters</a>
     </div>
 </form>
+
+{{ period_ranges|json_script:"reporting-period-ranges" }}
 
 {% if applied_filters %}
 <p class="filter-summary"><strong>Currently applied:</strong> {{ applied_filters|join:" · " }}</p>
@@ -116,4 +127,8 @@
     {% endif %}
 </div>
 {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sales-report-period.js' %}" defer></script>
 {% endblock %}

@@ -72,7 +72,7 @@ are not the security boundary; view-level checks are authoritative.
 | `/crops/` | Crop and field catalogues, plantings, and their details |
 | `/harvests/` | Expected harvest windows and recorded harvests |
 | `/customers/` | Customer list, create, detail/history, edit, and delete |
-| `/sales/` | Order list, create, detail, edit, and delete |
+| `/sales/` | Order list, create, detail, edit, delete, reports, payment register, and CSV exports |
 | `/testing/` | Sign-in-protected demonstration/testing endpoints; not a farm workflow |
 
 Use route names from each app's `urls.py` (for example,
@@ -217,14 +217,97 @@ values. These are computed properties, not stored order columns. `PaymentCreateV
 authorized users. Edit and delete URLs include both the order and payment IDs;
 their querysets are constrained by the parent order. Deletion uses a POST-only
 confirmation action, and edit/delete changes are reflected immediately by the
-computed totals. No payment-overdue rule or stock deduction/availability check is
-implemented.
+computed totals. Due-date overdue status is derived on orders and summarized
+in reports; no automatic payment reminders or stock deduction/availability check
+is implemented.
 
-The sales order list supports database-level filtering by `order_date`,
-customer, and payment status. Both date bounds are inclusive and may be used
-independently; payment filtering and payment totals are restricted to users
-with `sales.view_payment`. Active filters are retained in pagination links.
-Historical retrieval uses the order date, not a payment date.
+The sales order list supports predefined reporting periods and custom inclusive
+`order_date` ranges, as well as customer and payment-status filters. The date
+fields are shown only for custom periods. This month is the default; other
+presets are previous month, this quarter, this year, and previous year. Custom
+periods require both ordered date bounds. Payment filtering and payment totals
+are restricted to users with `sales.view_payment`; active filters are retained
+in pagination links.
+
+The Sales Reports page is available from the Sales navigation to users with
+order, order-item, and customer view permissions. It supports current/previous
+month, current quarter/year, previous year, and custom inclusive date ranges.
+Sales are grouped by `Order.order_date`; collections are grouped independently
+by `Payment.payment_date`, including payments against older orders. Crop totals
+aggregate stored order-item quantity and unit price, grouped by the recorded
+unit. The report distinguishes current balances on period orders from balances
+as of the period end; the latter includes payments through that date only.
+Overdue balances use due dates strictly earlier than period end and positive
+as-of balances. Collection, outstanding, and overdue metrics are shown only to
+users with `sales.view_payment`. Order counts include all orders in the period;
+average order value is period sales divided by that count. Historical retrieval
+uses the order date, not a payment date. Because order items do not have revision
+history, historical balance calculations use currently recorded item totals
+alongside payments recorded by the selected period end.
+
+The Payment Register is linked from the Sales navigation for users with payment
+view permission. It filters by `Payment.payment_date`, customer, or order ID,
+and searches customer names or order references. Its collection total is a
+database sum over the complete filtered result set, independent of pagination.
+Payment rows link to order details and reuse the existing permission-checked
+edit and deletion views; those individual order histories remain available.
+Administrator and Sales Manager roles can manage payments, while users without
+`sales.view_payment` cannot open the register.
+
+Financial audit history is available at the Sales navigation's Financial Audit
+page to Administrator and Sales Manager roles through the dedicated
+`sales.view_sales_audit` permission. It records order creation, financial order
+and item changes (including due dates), eligible order deletion, and payment
+creation, amount/date changes, and deletion. Each entry retains the acting
+username, timestamp, action and record identifiers, customer/order identifiers,
+a concise description, and structured changed values. Order item quantities,
+units, crop references, unit prices, and line totals are captured in the order
+snapshot; notes and unrelated customer data are not included.
+The history defaults to This month and also supports previous month, this
+quarter, this year, previous year, and custom inclusive date ranges; From/To
+fields are shown only for custom dates. Actor, action, record type, customer,
+and order filters remain available.
+
+Audit writes occur inside the same database transactions as their sales
+operations. Payment operations retain their order-row locks and validation;
+order edits and deletion also lock the order row. If the audit write fails, the
+financial operation rolls back. Audit rows are immutable through model save and
+delete methods, and ordinary roles receive no audit add/change/delete
+permissions. When an order or user is deleted, nullable relations are cleared
+but stored identifiers and value snapshots remain for history. Audit coverage
+is explicit to these application workflows; direct ORM writes, bulk updates,
+and database-level changes outside them are not recorded.
+
+CSV exports are available from the Sales Orders, Payment Register, and Sales
+Reports filter forms. They use the same validated filters and authorized
+querysets/report service as their pages, and export the complete result rather
+than the current page. Invalid filters are rejected instead of falling back to
+an unfiltered export.
+
+- **Sales Orders** exports the selected date, customer, and (for users with
+  `sales.view_payment`) payment-status filters. An `order` row contains the
+  order totals; each `item` row references its order ID and contains one crop,
+  quantity, unit, unit price, and line total. Totals are not repeated on item
+  rows. Payment totals and status columns are omitted for users without payment
+  view permission.
+- **Payment Register** exports every matching payment, including payments for
+  older orders when their payment dates fall within the selected period. It
+  includes a final `total` row whose amount is the sum of the complete filtered
+  result set.
+- **Sales Reports** exports summary metrics, crop breakdown rows, and monthly
+  trend rows for the selected reporting period. Sales follow
+  `Order.order_date`, collections follow `Payment.payment_date`, and historical
+  receivables use payments recorded on or before the period end, as calculated
+  by the existing report service. Payment and receivables metrics are omitted
+  when the requester lacks `sales.view_payment`.
+
+CSV files use UTF-8 with a BOM, ISO dates, and Decimal values without
+float-conversion or rounding. User-controlled text that could be interpreted
+as a spreadsheet formula is prefixed with a text marker; ordinary names and
+Unicode characters are preserved, and numeric values are not transformed.
+Filenames identify the export type and either the local export date or the
+reporting-period dates. Exports are generated synchronously in the web request;
+very large datasets may take longer and no background export job is provided.
 
 Orders may also record an optional `payment_due_date`. This is the agreed
 deadline for the entire order, distinct from `order_date` and individual
@@ -239,9 +322,9 @@ can view due dates when authorized to view the order.
 ### `dashboard`
 
 `DashboardView` requires a signed-in user and a recognized application role.
-The page is currently a permission-filtered set of navigation links. It does
-not yet calculate upcoming harvest cards, available stock, recent orders,
-revenue, or customer balances.
+The dashboard combines permission-filtered harvest and sales summaries with
+links to the application sections. Detailed, historical sales analysis belongs
+to the dedicated Sales Reports page.
 
 ### `testing`
 

@@ -1,0 +1,126 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block title %}Financial Audit History{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/financial-audit.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Financial Audit History</h1>
+        <p>Changes to sales orders, order items, and payments.</p>
+    </div>
+</div>
+
+<form class="filter-card" method="get" action="{% url 'sales:financial-audit' %}">
+    <div>
+        <label for="{{ filter_form.period.id_for_label }}">{{ filter_form.period.label }}</label>
+        {{ filter_form.period }}
+        {{ filter_form.period.errors }}
+        <p class="filter-summary" id="period-explanation" aria-live="polite">{{ period_explanation }}</p>
+    </div>
+    <div class="payment-register-fields" id="custom-period-fields" {% if selected_period != "custom" %}hidden{% endif %}>
+        <div>
+            <label for="{{ filter_form.start_date.id_for_label }}">{{ filter_form.start_date.label }}</label>
+            {{ filter_form.start_date }}
+            {{ filter_form.start_date.errors }}
+        </div>
+        <div>
+            <label for="{{ filter_form.end_date.id_for_label }}">{{ filter_form.end_date.label }}</label>
+            {{ filter_form.end_date }}
+            {{ filter_form.end_date.errors }}
+        </div>
+    </div>
+    <div class="filter-grid">
+        <div class="filter-row">
+            <div>
+                <label for="{{ filter_form.actor.id_for_label }}">{{ filter_form.actor.label }}</label>
+                {{ filter_form.actor }}
+            </div>
+            <div>
+                <label for="{{ filter_form.action.id_for_label }}">{{ filter_form.action.label }}</label>
+                {{ filter_form.action }}
+            </div>
+        </div>
+        <div class="filter-row">
+            <div>
+                <label for="{{ filter_form.record_type.id_for_label }}">{{ filter_form.record_type.label }}</label>
+                {{ filter_form.record_type }}
+            </div>
+            <div>
+                <label for="{{ filter_form.customer.id_for_label }}">{{ filter_form.customer.label }}</label>
+                {{ filter_form.customer }}
+            </div>
+            <div>
+                <label for="{{ filter_form.order_identifier.id_for_label }}">{{ filter_form.order_identifier.label }}</label>
+                {{ filter_form.order_identifier }}
+            </div>
+        </div>
+    </div>
+    {% if filter_form.errors %}
+    <div class="form-errors" role="alert">{{ filter_form.errors }}</div>
+    {% endif %}
+    <div class="form-actions">
+        <button class="button" type="submit">Apply filters</button>
+        <a class="button button-secondary" href="{% url 'sales:financial-audit' %}">Clear filters</a>
+    </div>
+</form>
+
+{{ period_ranges|json_script:"reporting-period-ranges" }}
+
+{% if audit_entries %}
+<div class="table-scroll" role="region" aria-label="Financial audit history" tabindex="0">
+    <table class="financial-audit-table">
+        <thead>
+            <tr>
+                <th>When</th>
+                <th>Who</th>
+                <th>Action</th>
+                <th>Customer / order</th>
+                <th>Details</th>
+                <th>Previous values</th>
+                <th>New values</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for entry in audit_entries %}
+            <tr>
+                <td>{{ entry.created_at }}</td>
+                <td>{{ entry.actor_username }}</td>
+                <td>{{ entry.get_action_display }} {{ entry.get_record_type_display }} #{{ entry.record_identifier }}</td>
+                <td>
+                    {% if entry.customer %}
+                        {{ entry.customer.customer_name }}
+                    {% elif entry.customer_identifier %}
+                        Customer #{{ entry.customer_identifier }} (deleted)
+                    {% else %}
+                        —
+                    {% endif %}
+                    {% if entry.order_identifier %}
+                        / Order #{{ entry.order_identifier }}
+                    {% endif %}
+                </td>
+                <td>{{ entry.description }}</td>
+                <td class="audit-values-cell">
+                    {% include "sales/partials/audit_values.html" with presentation=entry.previous_presentation %}
+                </td>
+                <td class="audit-values-cell">
+                    {% include "sales/partials/audit_values.html" with presentation=entry.new_presentation %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% include "base/pagination.html" with label="audit entries" querystring=pagination_query %}
+{% else %}
+<div class="empty-state"><p>No financial audit entries match the selected filters.</p></div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sales-report-period.js' %}" defer></script>
+{% endblock %}

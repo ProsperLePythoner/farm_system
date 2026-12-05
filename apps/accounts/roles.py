@@ -53,6 +53,7 @@ ROLE_PERMISSIONS = {
         "auth.view_user",
         "auth.add_user",
         "auth.change_user",
+        "sales.view_sales_audit",
     ),
     ROLE_FARM_MANAGER: (
         *model_permissions(
@@ -78,6 +79,7 @@ ROLE_PERMISSIONS = {
         *model_permissions("customers", ("customer",), ("view", "add", "change")),
         *model_permissions("sales", ("order", "orderitem"), ("view", "add", "change")),
         *model_permissions("sales", ("payment",), ("view", "add", "change", "delete")),
+        "sales.view_sales_audit",
     ),
     ROLE_STAFF: tuple(
         permission
