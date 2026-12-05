@@ -238,8 +238,6 @@ DASHBOARD_REFRESH_SECONDS = int(os.environ.get("DASHBOARD_REFRESH_SECONDS", "60"
 # email digest.
 HARVEST_REMINDER_LEAD_DAYS = int(os.environ.get("HARVEST_REMINDER_LEAD_DAYS", "3"))
 
-# Orders still unpaid this many days after the order date appear in the email
-# digest. (The dashboard always lists every unpaid order.)
 # Public base URL used for links inside reminder emails, e.g.
 # "https://your-domain.example". Emails omit links when it is not set.
 SITE_URL = os.environ.get("DJANGO_SITE_URL", "").rstrip("/")

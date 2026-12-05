@@ -3,16 +3,14 @@
     <nav aria-label="Main navigation">
         <ul>
             {# Permission checks hide unavailable links; view checks enforce access. #}
-            {% if user.is_authenticated %}
             <li>
                 <a href="{% url 'dashboard:dashboard' %}"
                    {% if request.resolver_match.app_name == "dashboard" %}aria-current="page"{% endif %}>
                     <span class="material-symbols-outlined" aria-hidden="true">dashboard</span>Dashboard
                 </a>
             </li>
-            {% endif %}
+            {% if perms.crops.view_crop or perms.crops.view_field or perms.crops.view_planting or perms.harvests.view_harvest %}
             <li class="nav-section">
-                {% if perms.crops.view_crop or perms.crops.view_field or perms.crops.view_planting or perms.harvests.view_harvest %}
                 <span class="nav-heading">Crops &amp; Production</span>
                 <ul>
                     {% if perms.crops.view_crop and perms.crops.view_field and perms.crops.view_planting %}
@@ -64,8 +62,8 @@
                     </li>
                     {% endif %}
                 </ul>
-                {% endif %}
             </li>
+            {% endif %}
             {% if perms.auth.view_user %}
             <li>
                 <a href="{% url 'accounts:user-list' %}"

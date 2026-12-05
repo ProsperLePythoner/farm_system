@@ -1,5 +1,6 @@
 add
 agriculture
+analytics
 brightness_auto
 calendar_month
 check_circle
@@ -11,6 +12,7 @@ devices
 edit
 event_available
 grass
+history
 landscape
 light_mode
 lock
@@ -22,6 +24,7 @@ payments
 people
 person_add
 point_of_sale
+receipt_long
 refresh
 space_dashboard
 table_rows

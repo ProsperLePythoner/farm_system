@@ -187,7 +187,7 @@ a:focus-visible {
 
     border: none;
     background: transparent;
-    color: #777;
+    color: var(--ink-3);
     cursor: pointer;
     z-index: 5;
 }
@@ -211,16 +211,7 @@ a:focus-visible {
     box-shadow: none !important;
 }
 
-/* Light mode */
-.password-toggle {
-    color: #777;
-}
-
+/* Colours follow the theme tokens, so no separate dark-mode rule is needed. */
 .password-toggle:hover {
-    color: #222222ed !important;
-}
-
-/* Dark mode */
-[data-theme="dark"] .password-toggle:hover {
-    color: #ddd !important;
+    color: var(--ink) !important;
 }
