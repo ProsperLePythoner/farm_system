@@ -357,6 +357,20 @@ class AccountFeatureTests(TestCase):
             200,
         )
 
+        dashboard = self.client.get(reverse("dashboard:dashboard"))
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIsNotNone(dashboard.context["harvests"])
+        self.assertIsNone(dashboard.context["sales"])
+        self.assertNotContains(dashboard, "Sales in")
+        self.assertNotContains(dashboard, "Payments to collect")
+        for label in ("Sales Orders", "Payment Register", "Sales Reports", "Customers"):
+            with self.subTest(navigation_label=label):
+                self.assertNotContains(dashboard, label)
+        panels = self.client.get(reverse("dashboard:panels"))
+        self.assertEqual(panels.status_code, 200)
+        self.assertNotContains(panels, "Sales in")
+        self.assertNotContains(panels, "Payments to collect")
+
         customer_urls = (
             reverse("customers:customer-list"),
             reverse("customers:customer-create"),
@@ -375,6 +389,12 @@ class AccountFeatureTests(TestCase):
             reverse("sales:order-update", args=(self.order.pk,)),
             reverse("sales:order-delete", args=(self.order.pk,)),
             reverse("sales:payment-create", args=(self.order.pk,)),
+            reverse("sales:payment-register"),
+            reverse("sales:reports"),
+            reverse("sales:financial-audit"),
+            reverse("sales:payment-register-export"),
+            reverse("sales:report-export"),
+            reverse("sales:order-export"),
         )
         for url in order_urls:
             with self.subTest(url=url):
@@ -394,6 +414,15 @@ class AccountFeatureTests(TestCase):
             ).status_code,
             403,
         )
+
+    def test_administrator_can_view_financial_history(self):
+        self.login_as(self.administrator)
+
+        response = self.client.get(reverse("sales:financial-audit"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Financial History")
+        self.assertContains(response, reverse("sales:financial-audit"))
 
     def test_staff_is_read_only_and_cannot_see_payment_balances(self):
         self.login_as(self.staff)

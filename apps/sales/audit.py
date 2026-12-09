@@ -1,6 +1,7 @@
 """Focused audit snapshots for sales orders and payments."""
 
 import logging
+from decimal import Decimal
 
 from .models import FinancialAuditLog
 
@@ -8,6 +9,11 @@ logger = logging.getLogger(__name__)
 
 
 def order_audit_snapshot(order):
+    # Items are read fresh and the total is derived from them, so the snapshot
+    # can never disagree with its own item rows (a prefetched ``order.items``
+    # cache would otherwise still hold the pre-edit values).
+    items = list(order.items.select_related("crop").order_by("pk"))
+    total = sum((item.line_total for item in items), Decimal("0.00"))
     return {
         "customer_id": order.customer_id,
         "customer_name": order.customer.customer_name,
@@ -15,7 +21,7 @@ def order_audit_snapshot(order):
         "payment_due_date": (
             order.payment_due_date.isoformat() if order.payment_due_date else None
         ),
-        "total_amount": str(order.total_amount),
+        "total_amount": str(total),
         "items": [
             {
                 "id": item.pk,
@@ -27,7 +33,7 @@ def order_audit_snapshot(order):
                 "unit_price": str(item.unit_price),
                 "line_total": str(item.line_total),
             }
-            for item in order.items.select_related("crop").order_by("pk")
+            for item in items
         ],
     }
 
@@ -82,13 +88,4 @@ def record_financial_audit(
         new_values=new_values,
         description=description,
     )
-    try:
-        from apps.notifications.services import queue_audit_notification
-
-        queue_audit_notification(audit_entry)
-    except Exception:
-        logger.exception(
-            "Could not connect notification service to financial audit entry id=%s",
-            audit_entry.pk,
-        )
     return audit_entry

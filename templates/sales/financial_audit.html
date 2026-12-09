@@ -1,7 +1,7 @@
 {% extends "base/base.html" %}
 {% load static %}
 
-{% block title %}Financial Audit History{% endblock %}
+{% block title %}Financial History{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/pages/financial-audit.css' %}">
@@ -10,8 +10,8 @@
 {% block content %}
 <div class="page-header">
     <div>
-        <h1>Financial Audit History</h1>
-        <p>Changes to sales orders, order items, and payments.</p>
+        <h1>Financial History</h1>
+        <p>Who added, changed or removed orders and payments, and what it did to the money. Entries here cannot be edited or deleted.</p>
     </div>
 </div>
 
@@ -44,12 +44,12 @@
                 <label for="{{ filter_form.action.id_for_label }}">{{ filter_form.action.label }}</label>
                 {{ filter_form.action }}
             </div>
-        </div>
-        <div class="filter-row">
             <div>
                 <label for="{{ filter_form.record_type.id_for_label }}">{{ filter_form.record_type.label }}</label>
                 {{ filter_form.record_type }}
             </div>
+        </div>
+        <div class="filter-row">
             <div>
                 <label for="{{ filter_form.customer.id_for_label }}">{{ filter_form.customer.label }}</label>
                 {{ filter_form.customer }}
@@ -71,53 +71,104 @@
 
 {{ period_ranges|json_script:"reporting-period-ranges" }}
 
-{% if audit_entries %}
-<div class="table-scroll" role="region" aria-label="Financial audit history" tabindex="0">
-    <table class="financial-audit-table">
-        <thead>
-            <tr>
-                <th>When</th>
-                <th>Who</th>
-                <th>Action</th>
-                <th>Customer / order</th>
-                <th>Details</th>
-                <th>Previous values</th>
-                <th>New values</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for entry in audit_entries %}
-            <tr>
-                <td>{{ entry.created_at }}</td>
-                <td>{{ entry.actor_username }}</td>
-                <td>{{ entry.get_action_display }} {{ entry.get_record_type_display }} #{{ entry.record_identifier }}</td>
-                <td>
-                    {% if entry.customer %}
-                        {{ entry.customer.customer_name }}
-                    {% elif entry.customer_identifier %}
-                        Customer #{{ entry.customer_identifier }} (deleted)
+{% if audit_summary.total %}
+<ul class="audit-summary" aria-label="Summary of the changes shown">
+    <li><strong>{{ audit_summary.total }}</strong> change{{ audit_summary.total|pluralize }}</li>
+    <li class="audit-summary-added"><strong>{{ audit_summary.added }}</strong> added</li>
+    <li class="audit-summary-changed"><strong>{{ audit_summary.changed }}</strong> changed</li>
+    <li class="audit-summary-removed"><strong>{{ audit_summary.removed }}</strong> removed</li>
+    <li><strong>{{ audit_summary.people }}</strong> {{ audit_summary.people|pluralize:"person,people" }}</li>
+</ul>
+{% endif %}
+
+{% if audit_days %}
+{% for day in audit_days %}
+<section class="audit-day" aria-labelledby="audit-day-{{ forloop.counter }}">
+    <h2 class="audit-day-title" id="audit-day-{{ forloop.counter }}">{{ day.label }}</h2>
+    <ol class="audit-events">
+        {% for entry in day.entries %}
+        {% with story=entry.story %}
+        <li class="audit-event audit-event--{{ story.kind }}">
+            <span class="audit-marker" aria-hidden="true">{{ story.marker }}</span>
+            <article class="audit-card">
+                <p class="audit-headline"><strong>{{ story.actor }}</strong> {{ story.headline }}</p>
+                <p class="audit-meta">
+                    <span class="audit-badge audit-badge--{{ story.kind }}">{{ story.kind_label }} &middot; {{ story.type_label }}</span>
+                    <time datetime="{{ entry.created_at|date:'c' }}" title="{{ entry.created_at|date:'j F Y, H:i:s' }}">{{ entry.created_at|date:"H:i" }}</time>
+                    {% if story.money %}<span class="audit-money audit-money--{{ story.money.tone }}">{{ story.money.text }}</span>{% endif %}
+                </p>
+
+                {% if story.changes %}
+                <ul class="audit-changes">
+                    {% for change in story.changes %}
+                    <li>
+                        <span class="audit-change-label">{{ change.label }}</span>
+                        <span class="audit-before">{{ change.before }}</span>
+                        <span aria-hidden="true">&rarr;</span><span class="audit-sr"> changed to </span>
+                        <span class="audit-after">{{ change.after }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+
+                {% if story.item_changes %}
+                <ul class="audit-item-changes" aria-label="Items">
+                    {% for item in story.item_changes %}
+                    <li class="audit-item audit-item--{{ item.status }}">
+                        <span class="audit-item-status">{{ item.status_label }}</span>
+                        <strong>{{ item.crop }}</strong>
+                        <span class="audit-item-detail">{{ item.detail }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+
+                {% if story.facts %}
+                <dl class="audit-facts">
+                    {% for fact in story.facts %}
+                    <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
+                    {% endfor %}
+                </dl>
+                {% endif %}
+
+                {% if story.item_rows %}
+                <details class="audit-items" {% if story.item_rows|length <= 3 %}open{% endif %}>
+                    <summary>{{ story.item_rows|length }} item{{ story.item_rows|length|pluralize }}</summary>
+                    <div class="audit-items-scroll">
+                        <table>
+                            <thead><tr><th>Crop</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead>
+                            <tbody>
+                                {% for row in story.item_rows %}
+                                <tr><td>{{ row.crop }}</td><td>{{ row.quantity }}</td><td>{{ row.unit_price }}</td><td>{{ row.line_total }}</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+                {% endif %}
+
+                {% if story.order_label %}
+                <p class="audit-footer">
+                    {% if story.order_url %}
+                        <a href="{{ story.order_url }}">Open {{ story.order_label }}</a>
                     {% else %}
-                        —
+                        <span class="audit-gone">{{ story.order_label }} no longer exists</span>
                     {% endif %}
-                    {% if entry.order_identifier %}
-                        / Order #{{ entry.order_identifier }}
-                    {% endif %}
-                </td>
-                <td>{{ entry.description }}</td>
-                <td class="audit-values-cell">
-                    {% include "sales/partials/audit_values.html" with presentation=entry.previous_presentation %}
-                </td>
-                <td class="audit-values-cell">
-                    {% include "sales/partials/audit_values.html" with presentation=entry.new_presentation %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-{% include "base/pagination.html" with label="audit entries" querystring=pagination_query %}
+                </p>
+                {% endif %}
+            </article>
+        </li>
+        {% endwith %}
+        {% endfor %}
+    </ol>
+</section>
+{% endfor %}
+{% include "base/pagination.html" with label="changes" querystring=pagination_query %}
 {% else %}
-<div class="empty-state"><p>No financial audit entries match the selected filters.</p></div>
+<div class="empty-state">
+    <p>No orders or payments were added, changed or removed for these filters.</p>
+    <p>Try a wider period, such as "This year".</p>
+</div>
 {% endif %}
 {% endblock %}
 

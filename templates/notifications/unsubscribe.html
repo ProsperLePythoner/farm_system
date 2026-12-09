@@ -1,0 +1,30 @@
+{% extends "base/base.html" %}
+
+{% block title %}Email preferences{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Email preferences</h1>
+    </div>
+</div>
+
+{% if state == "invalid" %}
+<div class="empty-state">
+    <p>This unsubscribe link is not valid.</p>
+    <p>If you want to stop an email, log in and use the Preferences menu at the top of the page.</p>
+</div>
+{% elif state == "done" %}
+<div class="empty-state">
+    <p>You will no longer receive <strong>{{ category.label }}</strong> emails.</p>
+    <p>You can switch them back on any time from the Preferences menu after logging in.</p>
+</div>
+{% else %}
+<form method="post" class="empty-state">
+    {% csrf_token %}
+    <p>Stop receiving <strong>{{ category.label }}</strong> emails?</p>
+    <p class="helptext">{{ category.description }}</p>
+    <button type="submit" class="button">Yes, stop these emails</button>
+</form>
+{% endif %}
+{% endblock %}

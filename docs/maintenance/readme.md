@@ -110,23 +110,22 @@ The existing role-permission matrix was updated to reflect the new restrictions.
 
 ### Why synchronization was necessary
 
-Changing permission definitions in Python does not automatically update permissions already assigned to Django Groups in the production database.
-
-The production database therefore needed to be synchronized with the updated definitions.
+Changing permission definitions in Python does not automatically update
+permissions already assigned to Django Groups. A data migration now grants
+financial-history access to existing Administrator groups and removes customer
+and sales grants from existing Farm Manager groups when `migrate` is run.
 
 ### Management command
 
-The existing Django management command was used:
+The Django management command remains necessary to create missing standard
+groups and synchronize their complete permission matrix:
 
 ```powershell
 python manage.py setup_roles
 ```
 
-The command synchronizes group permissions using the centralized role definitions.
-
-It uses `group.permissions.set(...)`, ensuring permissions removed from the definitions are also removed from the corresponding database groups.
-
-No schema migration was required.
+It synchronizes group permissions using the centralized role definitions and
+removes permissions absent from those definitions.
 
 ### Production database connection
 

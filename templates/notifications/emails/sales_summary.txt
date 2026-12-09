@@ -1,3 +1,5 @@
+{% autoescape off %}
+
 {% load humanize %}
 Sales summary
 Reporting period: {{ period_label }}
@@ -11,3 +13,5 @@ Overdue receivables at period end: TSh {{ overdue_as_of_end|floatformat:2|intcom
 {% else %}
 Payment and receivables figures are omitted because your account does not have payment access.
 {% endif %}
+
+{% endautoescape %}

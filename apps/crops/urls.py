@@ -48,6 +48,11 @@ urlpatterns = [
         views.PlantingCompleteView.as_view(),
         name="planting-complete",
     ),
+    path(
+        "plantings/<int:pk>/abandon/",
+        views.PlantingAbandonView.as_view(),
+        name="planting-abandon",
+    ),
 
     path(
         "plantings/<int:pk>/delete/",

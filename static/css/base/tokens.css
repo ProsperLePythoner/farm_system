@@ -65,7 +65,7 @@
     /* ---- Navigation shell ---------------------------------------------- */
     --navbar-bg: linear-gradient(110deg, #155a35 0%, #124a2d 100%);
     --navbar-border: rgba(9, 48, 26, .38);
-    --navbar-height: 4rem;
+    --navbar-height: 3.5rem;
     --nav-text: #38473e;
     --nav-heading: #5f6f66;
     --nav-hover-bg: #f1f6f2;
@@ -236,6 +236,6 @@
 @media (max-width: 600px) {
     :root {
         --radius-card: 16px;
-        --navbar-height: 3.75rem;
+        --navbar-height: 3.5rem;
     }
 }

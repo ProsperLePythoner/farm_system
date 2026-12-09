@@ -134,7 +134,7 @@ class NotificationServiceTests(TestCase):
         self.assertNotIn(inactive, payment_recipients)
         self.assertNotIn(unrelated, order_recipients)
 
-    def test_all_order_and_payment_activity_events_are_permission_filtered(self):
+    def test_all_order_and_payment_activity_is_sent_in_one_daily_digest_per_permission_level(self):
         order = self.make_order()
         events = (
             (
@@ -187,67 +187,70 @@ class NotificationServiceTests(TestCase):
         )
 
         for index, (record_type, action, previous, new) in enumerate(events, start=1):
-            with self.subTest(record_type=record_type, action=action):
-                with self.captureOnCommitCallbacks(execute=True):
-                    entry = self.create_audit_event(
-                        action=action,
-                        record_type=record_type,
-                        record_identifier=str(index),
-                        order=order,
-                        previous_values=previous,
-                        new_values=new,
-                    )
+            self.create_audit_event(
+                action=action,
+                record_type=record_type,
+                record_identifier=str(index),
+                order=order,
+                previous_values=previous,
+                new_values=new,
+            )
 
-                deliveries = NotificationDelivery.objects.filter(
-                    event_key=f"financial-audit:{entry.pk}",
-                    status=NotificationDelivery.SENT,
-                )
-                expected_recipients = (
-                    {self.manager, self.staff}
-                    if record_type == FinancialAuditLog.RECORD_ORDER
-                    else {self.manager}
-                )
-                self.assertEqual(
-                    set(deliveries.values_list("recipient_id", flat=True)),
-                    {user.pk for user in expected_recipients},
-                )
+        # Nothing is emailed while the user is saving.
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(NotificationDelivery.objects.exists())
 
-        self.assertEqual(len(mail.outbox), 9)
+        run_scheduled_notifications()
+
+        def digest_for(user):
+            return [
+                message for message in mail.outbox
+                if message.to == [user.email]
+                and message.subject.startswith("Financial activity summary")
+            ]
+
+        manager_digests = digest_for(self.manager)
+        staff_digests = digest_for(self.staff)
+        self.assertEqual(len(manager_digests), 1)
+        self.assertEqual(len(staff_digests), 1)
+        self.assertIn("6 changes", manager_digests[0].body)
+        self.assertIn("3 changes", staff_digests[0].body)
+        self.assertIn("TSh 30.00", manager_digests[0].body)
+        self.assertIn("2 March 2026", manager_digests[0].body)
+        # Staff can see orders but not payments, so no payment details reach them.
+        self.assertNotIn("TSh 30.00", staff_digests[0].body)
+        self.assertNotIn("Payment #", staff_digests[0].body)
         self.assertFalse(
             NotificationDelivery.objects.filter(
                 recipient=self.staff,
                 event_type__startswith="payment_",
             ).exists()
         )
-        manager_messages = [
-            message for message in mail.outbox
-            if message.to == [self.manager.email]
-        ]
-        self.assertTrue(any("TSh 30.00" in message.body for message in manager_messages))
-        self.assertTrue(any("2 March 2026" in message.body for message in manager_messages))
-        self.assertFalse(
-            any("TSh 30.00" in message.body for message in mail.outbox
-                if message.to == [self.staff.email])
-        )
 
-    def test_notification_enqueue_and_send_failure_do_not_abort_audit_transaction(self):
+        # A second run has nothing new to report.
+        run_scheduled_notifications()
+        self.assertEqual(len(digest_for(self.manager)), 1)
+        self.assertEqual(len(digest_for(self.staff)), 1)
+
+    def test_digest_send_failure_is_recorded_and_never_affects_the_audit_entry(self):
         order = self.make_order()
+        entry = self.create_audit_event(
+            action=FinancialAuditLog.ACTION_CREATED,
+            record_type=FinancialAuditLog.RECORD_ORDER,
+            record_identifier=str(order.pk),
+            order=order,
+            new_values={"customer_name": self.customer.customer_name},
+        )
+        self.assertTrue(FinancialAuditLog.objects.filter(pk=entry.pk).exists())
+
         with patch(
             "apps.notifications.services.EmailMessage.send",
             side_effect=OSError("mail service unavailable"),
         ):
-            with self.captureOnCommitCallbacks(execute=True):
-                entry = self.create_audit_event(
-                    action=FinancialAuditLog.ACTION_CREATED,
-                    record_type=FinancialAuditLog.RECORD_ORDER,
-                    record_identifier=str(order.pk),
-                    order=order,
-                    new_values={"customer_name": self.customer.customer_name},
-                )
+            run_scheduled_notifications()
 
-        self.assertTrue(FinancialAuditLog.objects.filter(pk=entry.pk).exists())
         delivery = NotificationDelivery.objects.get(
-            event_key=f"financial-audit:{entry.pk}",
+            event_type="audit_digest",
             recipient=self.manager,
         )
         self.assertEqual(delivery.status, NotificationDelivery.FAILED)

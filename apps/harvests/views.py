@@ -1,6 +1,8 @@
 """Permission-checked harvest listing and planting-specific record workflows."""
 
-from django.shortcuts import get_object_or_404
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
@@ -42,7 +44,8 @@ class HarvestListView(PermissionRequiredMixin, ListView):
             Planting.objects
             .select_related("crop", "field")
             .with_harvest_window()
-            .filter(window_end__gte=today)
+            # Fully harvested or abandoned plantings are not upcoming work.
+            .filter(window_end__gte=today, harvest_complete=False, abandoned=False)
             .order_by("window_start", "pk")
         )
         return context
@@ -67,6 +70,13 @@ class HarvestCreateView(PermissionRequiredMixin, SuccessMessageMixin, CreateView
             Planting.objects.select_related("crop", "field"),
             pk=kwargs["planting_pk"],
         )
+        if self.planting.abandoned:
+            messages.error(
+                request,
+                "This planting is marked as failed or abandoned, so harvests cannot be "
+                "recorded for it.",
+            )
+            return redirect("crops:planting-detail", pk=self.planting.pk)
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
@@ -104,6 +114,21 @@ class HarvestUpdateView(PermissionRequiredMixin, SuccessMessageMixin, UpdateView
 
     def get_queryset(self):
         return Harvest.objects.select_related("planting__crop", "planting__field")
+
+    def form_valid(self, form):
+        # Re-check under a row lock: a sale saved a moment ago must not be
+        # undercut by this edit (sales lock the same harvest row).
+        with transaction.atomic():
+            locked = Harvest.objects.select_for_update().get(pk=self.object.pk)
+            sold = locked.sold_quantity_excluding()
+            if form.cleaned_data["quantity_harvested"] < sold:
+                form.add_error(
+                    "quantity_harvested",
+                    f"{sold:,.2f} {locked.unit} of this harvest has already been sold, "
+                    "so the quantity cannot be lowered below that.",
+                )
+                return self.form_invalid(form)
+            return super().form_valid(form)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -1,3 +1,5 @@
+{% autoescape off %}
+
 Farm harvest briefing
 As of {{ today }}
 {% if open %}
@@ -13,3 +15,5 @@ Harvest windows opening soon:
 Windows ended with no harvest recorded:
 {% for item in missed %}  - {{ item.crop }} ({{ item.field }}): {{ item.window_start }} to {{ item.window_end }}.
 {% endfor %}{% endif %}
+
+{% endautoescape %}

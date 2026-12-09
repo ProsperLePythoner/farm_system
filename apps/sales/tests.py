@@ -1817,16 +1817,16 @@ class SalesCSVExportTests(TestCase):
         self.assertEqual(len(order_rows), 26)
         self.assertEqual(len(item_rows), 27)
         self.assertEqual(first_summary["payment_due_date"], "2025-06-01")
-        self.assertEqual(Decimal(first_summary["total_amount"]), Decimal("124.70"))
+        self.assertEqual(Decimal(first_summary["total_amount"]), Decimal("125"))
         self.assertEqual(first_summary["total_paid"], "10.00")
-        self.assertEqual(Decimal(first_summary["outstanding_balance"]), Decimal("114.70"))
+        self.assertEqual(Decimal(first_summary["outstanding_balance"]), Decimal("115"))
         self.assertEqual(first_summary["payment_status"], "Partially paid")
         self.assertTrue(first_summary["created_date"])
         self.assertEqual(len(first_items), 2)
         self.assertEqual({row["total_amount"] for row in first_items}, {""})
         self.assertEqual(
             {Decimal(row["item_line_total"]) for row in first_items},
-            {Decimal("100.00"), Decimal("24.70")},
+            {Decimal("100.00"), Decimal("25.00")},
         )
 
     def test_payment_register_export_respects_all_filters_and_totals_all_matching_payments(self):
@@ -1979,16 +1979,16 @@ class SalesCSVExportTests(TestCase):
         order = self.make_order(
             customer=formula_customer,
             crop=formula_crop,
-            unit_price="0.10",
+            unit_price="50.00",
         )
         OrderItem.objects.create(
             order=order,
             crop=unicode_crop,
             quantity=Decimal("1.00"),
-            unit_price=Decimal("0.10"),
+            unit_price=Decimal("50.00"),
             unit="kg",
         )
-        self.make_payment(order, "0.10", date(2026, 6, 15))
+        self.make_payment(order, "50.00", date(2026, 6, 15))
         period = {
             "period": "custom",
             "start_date": "2026-06-01",
@@ -2012,8 +2012,8 @@ class SalesCSVExportTests(TestCase):
         self.assertEqual(payment_rows[0]["customer_name"], '\'=HYPERLINK("https://example.test","Click")')
         report_crops = {row["crop"] for row in report_rows if row["record_type"] == "crop"}
         self.assertEqual(report_crops, {"'@SUM(1,1)", "Café Maize"})
-        self.assertEqual(Decimal(order_rows[0]["total_amount"]), Decimal("0.20"))
-        self.assertEqual(Decimal(payment_rows[0]["amount_paid"]), Decimal("0.10"))
+        self.assertEqual(Decimal(order_rows[0]["total_amount"]), Decimal("100.00"))
+        self.assertEqual(Decimal(payment_rows[0]["amount_paid"]), Decimal("50.00"))
 
     def test_empty_and_invalid_exports_are_well_formed_and_reject_invalid_filters(self):
         order_response = self.client.get(reverse("sales:order-export"))
@@ -2109,8 +2109,8 @@ class FinancialAuditTrailTests(TestCase):
             "items-MIN_NUM_FORMS": "0",
             "items-MAX_NUM_FORMS": "1000",
             "items-0-harvest": str(self.harvest.pk),
-            "items-0-quantity": "10.00",
-            "items-0-unit_price": "10.00",
+            "items-0-quantity": "2.00",
+            "items-0-unit_price": "50.00",
         }
 
     def make_order(self):
@@ -2123,8 +2123,8 @@ class FinancialAuditTrailTests(TestCase):
             order=order,
             crop=self.crop,
             harvest=self.harvest,
-            quantity=Decimal("10.00"),
-            unit_price=Decimal("10.00"),
+            quantity=Decimal("2.00"),
+            unit_price=Decimal("50.00"),
             unit="kg",
         )
         return order
@@ -2308,24 +2308,24 @@ class FinancialAuditTrailTests(TestCase):
         response = self.client.get(reverse("sales:financial-audit"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Order details")
-        self.assertContains(response, "Payment details")
-        self.assertContains(response, "Created Payment")
-        self.assertContains(response, "Updated Payment")
-        self.assertContains(response, "Deleted Payment")
-        self.assertContains(response, "Dama Supermarket")
+        self.assertContains(response, f"created order #{order.pk} for Dama Supermarket")
+        self.assertContains(response, "recorded a payment of TSh 1,000 on order")
+        self.assertContains(response, "corrected a payment on order")
+        self.assertContains(response, "removed a payment of TSh 1,200 from order")
+        self.assertContains(response, "TSh 1,000 received")
+        self.assertContains(response, "+TSh 200 received")
+        self.assertContains(response, "TSh 1,200 taken off")
+        self.assertContains(response, "Order total TSh 1,000,000")
         self.assertContains(response, "5 November 2026")
         self.assertContains(response, "5 December 2026")
-        self.assertContains(response, "TSh 1,000,000.00")
-        self.assertContains(response, "Items (1)")
+        self.assertContains(response, "6 November 2026")
         self.assertContains(response, "Butternut")
         self.assertContains(response, "2,000 kg")
-        self.assertContains(response, "TSh 500.00")
-        self.assertContains(response, "TSh 1,200.00")
-        self.assertContains(response, "6 November 2026")
-        self.assertContains(response, "No values recorded")
+        self.assertContains(response, "TSh 500")
+        self.assertContains(response, "Today")
         self.assertNotContains(response, "crop_id")
         self.assertNotContains(response, "'items':")
+        self.assertNotContains(response, "harvest_id")
 
     def test_audit_presentation_handles_empty_and_unexpected_values(self):
         order = self.make_order()
@@ -2354,12 +2354,11 @@ class FinancialAuditTrailTests(TestCase):
         response = self.client.get(reverse("sales:financial-audit"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Not recorded")
-        self.assertContains(response, "Empty")
         self.assertContains(response, "Not set")
         self.assertContains(response, "not-a-date")
-        self.assertContains(response, "Nested — Display name")
-        self.assertContains(response, "Readable")
+        self.assertContains(response, "Display name: Readable")
+        self.assertContains(response, "Legacy crop")
+        self.assertContains(response, "Not recorded")
         self.assertNotContains(response, "hidden_id")
         self.assertNotContains(response, "internal_id")
         self.assertNotContains(response, "'order_date':")
@@ -2404,8 +2403,8 @@ class FinancialAuditTrailTests(TestCase):
         self.assertEqual(created.order_identifier, str(order.pk))
         self.assertEqual(created.previous_values, {})
         self.assertEqual(created.new_values["payment_due_date"], "2026-03-31")
-        self.assertEqual(created.new_values["total_amount"], "100.0000")
-        self.assertEqual(created.new_values["items"][0]["unit_price"], "10.00")
+        self.assertEqual(created.new_values["total_amount"], "100.00")
+        self.assertEqual(created.new_values["items"][0]["unit_price"], "50.00")
 
         item = order.items.get()
         response = self.client.post(
@@ -2417,8 +2416,8 @@ class FinancialAuditTrailTests(TestCase):
                 "items-TOTAL_FORMS": "1",
                 "items-INITIAL_FORMS": "1",
                 "items-0-id": str(item.pk),
-                "items-0-quantity": "8.00",
-                "items-0-unit_price": "12.50",
+                "items-0-quantity": "1.00",
+                "items-0-unit_price": "62.50",
             },
         )
         updated = FinancialAuditLog.objects.get(
@@ -2432,15 +2431,15 @@ class FinancialAuditTrailTests(TestCase):
         self.assertEqual(updated.new_values["order_date"], "2026-03-02")
         self.assertEqual(updated.previous_values["payment_due_date"], "2026-03-31")
         self.assertEqual(updated.new_values["payment_due_date"], "2026-04-15")
-        self.assertEqual(updated.previous_values["items"][0]["quantity"], "10.00")
-        self.assertEqual(updated.new_values["items"][0]["quantity"], "8.00")
-        self.assertEqual(updated.new_values["items"][0]["unit_price"], "12.50")
+        self.assertEqual(updated.previous_values["items"][0]["quantity"], "2.00")
+        self.assertEqual(updated.new_values["items"][0]["quantity"], "1.00")
+        self.assertEqual(updated.new_values["items"][0]["unit_price"], "62.50")
 
     def test_payment_creation_update_and_deletion_preserve_before_and_after_values(self):
         order = self.make_order()
         create_response = self.client.post(
             reverse("sales:payment-create", args=[order.pk]),
-            {"amount_paid": "20.00", "payment_date": "2026-03-10"},
+            {"amount_paid": "50.00", "payment_date": "2026-03-10"},
         )
         payment = Payment.objects.get(order=order)
         created = FinancialAuditLog.objects.get(
@@ -2450,13 +2449,13 @@ class FinancialAuditTrailTests(TestCase):
         )
         self.assertEqual(create_response.status_code, 302)
         self.assertEqual(created.new_values, {
-            "amount_paid": "20.00",
+            "amount_paid": "50.00",
             "payment_date": "2026-03-10",
         })
 
         update_response = self.client.post(
             reverse("sales:payment-update", args=[order.pk, payment.pk]),
-            {"amount_paid": "30.00", "payment_date": "2026-03-11"},
+            {"amount_paid": "60.00", "payment_date": "2026-03-11"},
         )
         updated = FinancialAuditLog.objects.get(
             record_type=FinancialAuditLog.RECORD_PAYMENT,
@@ -2465,11 +2464,11 @@ class FinancialAuditTrailTests(TestCase):
         )
         self.assertEqual(update_response.status_code, 302)
         self.assertEqual(updated.previous_values, {
-            "amount_paid": "20.00",
+            "amount_paid": "50.00",
             "payment_date": "2026-03-10",
         })
         self.assertEqual(updated.new_values, {
-            "amount_paid": "30.00",
+            "amount_paid": "60.00",
             "payment_date": "2026-03-11",
         })
 
@@ -2485,7 +2484,7 @@ class FinancialAuditTrailTests(TestCase):
         self.assertFalse(Payment.objects.filter(pk=payment.pk).exists())
         self.assertEqual(deleted.order, order)
         self.assertEqual(deleted.order_identifier, str(order.pk))
-        self.assertEqual(deleted.previous_values["amount_paid"], "30.00")
+        self.assertEqual(deleted.previous_values["amount_paid"], "60.00")
 
     def test_order_deletion_retains_audit_after_original_order_is_gone(self):
         order = self.make_order()
@@ -2501,7 +2500,7 @@ class FinancialAuditTrailTests(TestCase):
         self.assertIsNone(deleted.order)
         self.assertEqual(deleted.order_identifier, str(order.pk))
         self.assertEqual(deleted.customer, self.customer)
-        self.assertEqual(deleted.previous_values["total_amount"], "100.0000")
+        self.assertEqual(deleted.previous_values["total_amount"], "100.00")
         self.assertEqual(len(deleted.previous_values["items"]), 1)
 
     def test_order_with_payment_cannot_be_deleted_or_logged_as_deleted(self):
@@ -2543,14 +2542,14 @@ class FinancialAuditTrailTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.client.post(
                     reverse("sales:payment-create", args=[order.pk]),
-                    {"amount_paid": "20.00", "payment_date": "2026-03-10"},
+                    {"amount_paid": "50.00", "payment_date": "2026-03-10"},
                 )
         self.assertEqual(Payment.objects.count(), 0)
         self.assertEqual(FinancialAuditLog.objects.count(), 0)
 
         payment_response = self.client.post(
             reverse("sales:payment-create", args=[order.pk]),
-            {"amount_paid": "20.00", "payment_date": "2026-03-10"},
+            {"amount_paid": "50.00", "payment_date": "2026-03-10"},
         )
         payment = Payment.objects.get(order=order)
         self.assertEqual(payment_response.status_code, 302)
@@ -2561,10 +2560,10 @@ class FinancialAuditTrailTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.client.post(
                     reverse("sales:payment-update", args=[order.pk, payment.pk]),
-                    {"amount_paid": "30.00", "payment_date": "2026-03-11"},
+                    {"amount_paid": "60.00", "payment_date": "2026-03-11"},
                 )
         payment.refresh_from_db()
-        self.assertEqual(payment.amount_paid, Decimal("20.00"))
+        self.assertEqual(payment.amount_paid, Decimal("50.00"))
         self.assertEqual(payment.payment_date, date(2026, 3, 10))
         with patch(
             "apps.sales.views.record_financial_audit",

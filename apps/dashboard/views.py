@@ -79,5 +79,9 @@ class DailyDigestCronView(View):
         result = run_scheduled_notifications()
         # A non-2xx status makes a failed run show up as failed in Vercel's
         # Cron Jobs page and logs instead of looking like a success.
-        status = 502 if result["failed"] else 200
+        status = 502 if (
+            result["failed"]
+            or result.get("queue_errors")
+            or result.get("permanently_failed")
+        ) else 200
         return JsonResponse(result, status=status)

@@ -452,11 +452,10 @@ tests** covering the dashboard, cron and email functionality.
 
 -   [ ] Create a planting whose harvest window includes today.
 -   [ ] Create an older order with no payment.
--   [ ] Sign in as a Farm Manager and confirm the attention count,
-    financial cards, open harvest row and payment row appear as
-    expected.
--   [ ] Use **Record harvest** and **Record payment**, save the records,
-    and confirm the dashboard reflects the changes.
+-   [ ] Sign in as a Farm Manager and confirm operational harvest information
+    appears without sales cards, payment data, or sales navigation links.
+-   [ ] Sign in as a Sales Manager or Administrator and confirm the sales
+    figures shown match the permissions granted to that role.
 -   [ ] Sign in as a Harvest Manager and confirm harvest information
     appears without financial or payment information.
 -   [ ] Sign in as Staff and confirm sales totals can appear without

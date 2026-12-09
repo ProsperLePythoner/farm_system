@@ -1,0 +1,17 @@
+{% autoescape off %}
+
+Financial activity since the last summary: {{ entry_count }} change{{ entry_count|pluralize }}.
+{% for entry in entries %}
+------------------------------------------------------------
+{{ entry.time }} - {{ entry.action }} {{ entry.record_type_label }} #{{ entry.record_identifier }}
+Customer: {{ entry.customer_name }}
+{% if entry.record_type == "payment" %}Order: #{{ entry.order_identifier }}
+{% endif %}
+{% include "notifications/emails/_audit_value_lines.txt" with heading="Previous values" audit_values=entry.previous %}
+{% include "notifications/emails/_audit_value_lines.txt" with heading="New values" audit_values=entry.new %}
+{% endfor %}{% if more_count %}
+...and {{ more_count }} more change{{ more_count|pluralize }}. Open the Financial audit history in the app to see them all.
+{% endif %}
+This message was sent because your account has access to this sales information.
+
+{% endautoescape %}

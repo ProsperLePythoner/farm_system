@@ -4,21 +4,18 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Count, ExpressionWrapper, F, Sum
+from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
-from .models import MONEY, Order, OrderItem, Payment
+from .models import Order, OrderItem, Payment, line_total_expression
 
 
 ZERO = Decimal("0.00")
 
 
 def _line_total_expression():
-    return ExpressionWrapper(
-        F("quantity") * F("unit_price"),
-        output_field=MONEY,
-    )
+    return line_total_expression()
 
 
 @dataclass(frozen=True)

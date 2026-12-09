@@ -15,7 +15,8 @@
     <div class="action-links">
         {% if perms.crops.change_planting %}
         <a class="button button-secondary" href="{% url 'crops:planting-update' planting.pk %}">{% include "base/icon.html" with icon="edit" class_name="action-icon" %}Edit</a>
-        {% if not planting.harvest_complete %}
+        {% if not planting.harvest_complete and not planting.abandoned %}
+        {% if planting.harvests.all %}
         <form method="post"
               action="{% url 'crops:planting-complete' planting.pk %}"
               class="planting-completion-form"
@@ -23,6 +24,15 @@
             {% csrf_token %}
             <button type="submit" class="button button-completion">Mark as fully harvested</button>
         </form>
+        {% else %}
+        <form method="post"
+              action="{% url 'crops:planting-abandon' planting.pk %}"
+              class="planting-completion-form"
+              onsubmit="return window.confirm('Mark this planting as failed or abandoned? Use this when the crop failed and nothing will be harvested.')">
+            {% csrf_token %}
+            <button type="submit" class="button button-secondary">Mark as failed / abandoned</button>
+        </form>
+        {% endif %}
         {% endif %}
         {% endif %}
         {% if perms.crops.delete_planting %}

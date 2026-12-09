@@ -7,8 +7,10 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Round
 from django.utils import timezone
+
+from .money import MIN_AMOUNT, MIN_AMOUNT_MESSAGE, round_tsh
 
 class OrderQuerySet(models.QuerySet):
     """Order queries that can compute money totals inside the database."""
@@ -32,7 +34,7 @@ class OrderQuerySet(models.QuerySet):
             .values("order")
             .annotate(
                 total=Sum(
-                    ExpressionWrapper(F("quantity") * F("unit_price"), output_field=MONEY)
+                    line_total_expression()
                 )
             )
             .values("total")
@@ -62,6 +64,18 @@ class OrderQuerySet(models.QuerySet):
         return self.with_totals(as_of=as_of).filter(annotated_balance__gt=0)
 
 MONEY = DecimalField(max_digits=16, decimal_places=2)
+
+
+def line_total_expression():
+    """Database line total: quantity x unit price, rounded to a whole shilling.
+
+    The one definition used by order totals, reports and the dashboard, so they
+    always agree with ``OrderItem.line_total``.
+    """
+    return Round(
+        ExpressionWrapper(F("quantity") * F("unit_price"), output_field=MONEY),
+        0,
+    )
 
 
 class Order(models.Model):
@@ -241,13 +255,13 @@ class OrderItem(models.Model):
     unit_price = models.DecimalField(
         max_digits=12,
         decimal_places=2,
-        validators=[MinValueValidator(Decimal("0.01"))]
+        validators=[MinValueValidator(MIN_AMOUNT, message=MIN_AMOUNT_MESSAGE)],
     )
 
     @property
     def line_total(self):
-        """Calculate quantity multiplied by the item's unit price."""
-        return self.quantity * self.unit_price
+        """Quantity multiplied by unit price, rounded to a whole shilling."""
+        return round_tsh(self.quantity * self.unit_price)
 
     def clean(self):
         """Require a selected harvest to belong to the selected crop."""

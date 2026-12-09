@@ -281,28 +281,18 @@ This is particularly useful for checking how harvest windows and payment reminde
 
 ## 9. Current Limitations and Future Improvements
 
-The current implementation uses centrally defined notification rules. Individual users cannot yet customize their own notification preferences.
+Users can manage email preferences from the Preferences menu. They can pause all email or opt out of individual categories they are eligible to receive. Category availability is based on the permissions required to access the corresponding data, and the preferences endpoint enforces the same restriction.
 
 The following features are not currently available:
 
 | Feature | Current status |
 |---|---|
-| Individual notification opt-out | Not implemented |
-| Choosing preferred notification sections | Not implemented |
+| Individual notification opt-out | Available for role-eligible categories |
+| Choosing preferred notification sections | Available for role-eligible categories |
 | Per-user reminder schedules | Not implemented |
 | Individual notification frequency | Not implemented |
 
-### Potential future enhancement: Personal Notification Preferences
-
-These features could be introduced through a dedicated database model linked to each user account.
-
-For example, users could eventually:
-- Disable email notifications.
-- Choose whether to receive harvest alerts.
-- Choose whether to receive payment reminders, subject to their role permissions.
-- Customize notification preferences independently of other users.
-
-This enhancement has deliberately been postponed to avoid introducing unnecessary database complexity before the core notification system is established.
+Reminder schedules and notification frequency remain centrally configured and cannot be customized per user.
 
 ---
 

@@ -19,6 +19,7 @@ KEY DECISIONS
 from pathlib import Path
 import os
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 
@@ -29,25 +30,49 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
+# Environment values are often pasted with a trailing space or newline ("true\n",
+# "weekly "). These helpers strip them, so such a paste can never silently turn a
+# setting off or crash the site. Use them for every environment variable.
+def env_str(name, default=""):
+    return os.environ.get(name, default).strip()
+
+
+def env_bool(name, default=False):
+    return env_str(name, str(default)).lower() in {"1", "true", "yes", "on"}
+
+
+def env_int(name, default):
+    value = env_str(name)
+    if not value:
+        return default  # unset or blank: use the default instead of crashing
+    try:
+        return int(value)
+    except ValueError:
+        raise ImproperlyConfigured(
+            f"Environment variable {name} must be a whole number, got {value!r}."
+        ) from None
+
+
 # Django requires a private key for signing sessions and other security data.
 # If unset, this is None and Django's system check will report an invalid setup.
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+SECRET_KEY = env_str("DJANGO_SECRET_KEY") or None
 
-# Only the literal value "true" (case-insensitive) enables debug pages; missing
-# or any other value keeps DEBUG off, which avoids exposing tracebacks by default.
-DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
+# Debug pages are on only for "1", "true", "yes" or "on" (case-insensitive, extra
+# spaces ignored); missing or any other value keeps DEBUG off, which avoids
+# exposing tracebacks by default.
+DEBUG = env_bool("DJANGO_DEBUG", False)
 
 # Hosts are comma-separated. An empty value leaves no allowed production hosts,
 # so requests with ordinary host headers will be rejected by Django.
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+    for host in env_str("DJANGO_ALLOWED_HOSTS").split(",")
     if host.strip()
 ]
 
 # Vercel provides its deployment hostname separately; add it to Django's
 # allowed host names when present. Supply a hostname, not a URL with a scheme.
-vercel_url = os.environ.get("VERCEL_URL")
+vercel_url = env_str("VERCEL_URL")
 
 if vercel_url and vercel_url not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(vercel_url)
@@ -57,9 +82,7 @@ if vercel_url and vercel_url not in ALLOWED_HOSTS:
 # With no configured origins, Django accepts only its normal same-origin rules.
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
-    for origin in os.environ.get(
-        "DJANGO_CSRF_TRUSTED_ORIGINS", ""
-    ).split(",")
+    for origin in env_str("DJANGO_CSRF_TRUSTED_ORIGINS").split(",")
     if origin.strip()
 ]
 
@@ -138,14 +161,14 @@ import dj_database_url
 # that connection. Connection lifetime is set to zero; the deployment checklist
 # identifies Vercel as the target, but does not explain this specific choice.
 # NOTE: Confirm the intended connection-lifetime policy before changing it.
-DATABASE_URL = os.environ.get("DATABASE_URL")
+DATABASE_URL = env_str("DATABASE_URL")
 
 if DATABASE_URL:
     # Production: connect to Neon through its connection URL.
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=int(os.environ.get("DB_CONN_MAX_AGE", "60")),
+            conn_max_age=env_int("DB_CONN_MAX_AGE", 60),
             conn_health_checks=True,
             disable_server_side_cursors=True,
             ssl_require=True,
@@ -159,11 +182,11 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ.get("DB_NAME"),
-            "USER": os.environ.get("DB_USER"),
-            "PASSWORD": os.environ.get("DB_PASSWORD"),
-            "HOST": os.environ.get("DB_HOST"),
-            "PORT": os.environ.get("DB_PORT"),
+            "NAME": env_str("DB_NAME"),
+            "USER": env_str("DB_USER"),
+            "PASSWORD": env_str("DB_PASSWORD"),
+            "HOST": env_str("DB_HOST"),
+            "PORT": env_str("DB_PORT"),
         }
     }
 
@@ -203,7 +226,7 @@ LANGUAGE_CODE = 'en-us'
 # what "today" means and how times are displayed. Harvest windows, reminders and
 # the dashboard all compare calendar dates, so this must be the farm's own zone.
 # Override with DJANGO_TIME_ZONE if needed.
-TIME_ZONE = os.environ.get("DJANGO_TIME_ZONE", "Africa/Dar_es_Salaam")
+TIME_ZONE = env_str("DJANGO_TIME_ZONE", "Africa/Dar_es_Salaam")
 
 USE_I18N = True
 
@@ -232,48 +255,40 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # How often (seconds) an open dashboard tab quietly re-checks for changes. The
 # tab pauses while hidden. This is polling rather than WebSockets because the
 # site runs on serverless functions that cannot keep a connection open.
-DASHBOARD_REFRESH_SECONDS = int(os.environ.get("DASHBOARD_REFRESH_SECONDS", "60"))
+DASHBOARD_REFRESH_SECONDS = env_int("DASHBOARD_REFRESH_SECONDS", 60)
 
 # A harvest window counts as "coming up" this many days ahead in the daily
 # email digest.
-HARVEST_REMINDER_LEAD_DAYS = int(os.environ.get("HARVEST_REMINDER_LEAD_DAYS", "3"))
+HARVEST_REMINDER_LEAD_DAYS = env_int("HARVEST_REMINDER_LEAD_DAYS", 3)
 
 # Public base URL used for links inside reminder emails, e.g.
 # "https://your-domain.example". Emails omit links when it is not set.
-SITE_URL = os.environ.get("DJANGO_SITE_URL", "").rstrip("/")
+SITE_URL = env_str("DJANGO_SITE_URL").rstrip("/")
 
 # Shared secret that authorises the scheduled digest endpoint. Vercel Cron sends
 # it as "Authorization: Bearer <CRON_SECRET>". When unset the endpoint refuses
 # every request.
-CRON_SECRET = os.environ.get("CRON_SECRET", "")
+CRON_SECRET = env_str("CRON_SECRET")
 
 # The existing daily Vercel Cron runs all scheduled notification categories.
-PAYMENT_DUE_REMINDER_LEAD_DAYS = int(
-    os.environ.get("PAYMENT_DUE_REMINDER_LEAD_DAYS", "3")
+PAYMENT_DUE_REMINDER_LEAD_DAYS = env_int("PAYMENT_DUE_REMINDER_LEAD_DAYS", 3)
+PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS = env_int(
+    "PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS", 7
 )
-PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS = int(
-    os.environ.get("PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS", "7")
-)
-SALES_SUMMARY_FREQUENCY = os.environ.get(
-    "SALES_SUMMARY_FREQUENCY",
-    "weekly",
-).lower()
-NOTIFICATION_MAX_ATTEMPTS = int(os.environ.get("NOTIFICATION_MAX_ATTEMPTS", "5"))
-NOTIFICATION_RETRY_BASE_SECONDS = int(
-    os.environ.get("NOTIFICATION_RETRY_BASE_SECONDS", "3600")
-)
-NOTIFICATION_STALE_ATTEMPT_MINUTES = int(
-    os.environ.get("NOTIFICATION_STALE_ATTEMPT_MINUTES", "90")
-)
-NOTIFICATION_DELIVERY_BATCH_SIZE = int(
-    os.environ.get("NOTIFICATION_DELIVERY_BATCH_SIZE", "200")
-)
+SALES_SUMMARY_FREQUENCY = env_str("SALES_SUMMARY_FREQUENCY", "weekly").lower()
+NOTIFICATION_MAX_ATTEMPTS = env_int("NOTIFICATION_MAX_ATTEMPTS", 5)
+NOTIFICATION_RETRY_BASE_SECONDS = env_int("NOTIFICATION_RETRY_BASE_SECONDS", 3600)
+NOTIFICATION_STALE_ATTEMPT_MINUTES = env_int("NOTIFICATION_STALE_ATTEMPT_MINUTES", 90)
+NOTIFICATION_DELIVERY_BATCH_SIZE = env_int("NOTIFICATION_DELIVERY_BATCH_SIZE", 200)
+# Finished delivery records (they hold customer names and amounts) are deleted
+# after this many days.
+NOTIFICATION_RETENTION_DAYS = env_int("NOTIFICATION_RETENTION_DAYS", 90)
 
 # Explicit backend selection supports SMTP and other Django email providers.
 # Without either an explicit backend or SMTP host, development prints emails
 # to the console instead of sending them unexpectedly.
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
-EMAIL_BACKEND = os.environ.get(
+EMAIL_HOST = env_str("EMAIL_HOST")
+EMAIL_BACKEND = env_str(
     "EMAIL_BACKEND",
     (
         "django.core.mail.backends.smtp.EmailBackend"
@@ -281,10 +296,10 @@ EMAIL_BACKEND = os.environ.get(
         else "django.core.mail.backends.console.EmailBackend"
     ),
 )
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() == "true"
-EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
-EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "8"))
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Farm System <no-reply@localhost>")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = env_str("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env_str("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = env_int("EMAIL_TIMEOUT", 8)
+DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", "Farm System <no-reply@localhost>")

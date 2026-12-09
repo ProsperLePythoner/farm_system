@@ -27,11 +27,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.db.models import Count, ExpressionWrapper, F, Sum
+from django.db.models import Count, F, Sum
 from django.utils import timezone
 
 from apps.crops.models import Planting
-from apps.sales.models import MONEY, Order, OrderItem, Payment
+from apps.sales.models import Order, OrderItem, Payment, line_total_expression
 
 # How far ahead the harvest agenda looks, and how far back a "nothing recorded"
 # window is still worth nagging about (older ones are history, not tasks).
@@ -141,6 +141,10 @@ def harvest_section(today: date, lead_days: int | None = None) -> HarvestSection
     plantings = (
         Planting.objects.select_related("crop", "field")
         .with_harvest_window()
+        # Finished plantings (fully harvested, or abandoned because the crop
+        # failed) need no more harvest attention, so they never appear in the
+        # dashboard, the agenda or the harvest email.
+        .filter(harvest_complete=False, abandoned=False)
         .filter(window_end__gte=oldest, window_start__lte=horizon)
         .annotate(harvest_count=Count("harvests"))
         .order_by("window_start", "pk")
@@ -185,7 +189,7 @@ def _money_sum(queryset, expression):
 def sales_section(today: date, include_payments: bool) -> SalesSection:
     """Month-to-date sales and, if permitted, what is still owed."""
     month_start = today.replace(day=1)
-    line_total = ExpressionWrapper(F("quantity") * F("unit_price"), output_field=MONEY)
+    line_total = line_total_expression()
     month_sales = _money_sum(
         OrderItem.objects.filter(order__order_date__gte=month_start, order__order_date__lte=today),
         line_total,

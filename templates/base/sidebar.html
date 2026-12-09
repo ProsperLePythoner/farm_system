@@ -9,9 +9,10 @@
                     <span class="material-symbols-outlined" aria-hidden="true">dashboard</span>Dashboard
                 </a>
             </li>
+
             {% if perms.crops.view_crop or perms.crops.view_field or perms.crops.view_planting or perms.harvests.view_harvest %}
             <li class="nav-section">
-                <span class="nav-heading">Crops &amp; Production</span>
+                <span class="nav-heading">Production</span>
                 <ul>
                     {% if perms.crops.view_crop and perms.crops.view_field and perms.crops.view_planting %}
                     <li>
@@ -29,6 +30,30 @@
                         </a>
                     </li>
                     {% endif %}
+                    {% if perms.crops.view_planting %}
+                    <li>
+                        <a href="{% url 'crops:planting-list' %}"
+                           {% if request.resolver_match.url_name|slice:":8" == "planting" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Plantings
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if perms.harvests.view_harvest %}
+                    <li>
+                        <a href="{% url 'harvests:harvest-list' %}"
+                           {% if request.resolver_match.app_name == "harvests" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">agriculture</span>Harvests
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </li>
+            {% endif %}
+
+            {% if perms.crops.view_crop or perms.crops.view_field %}
+            <li class="nav-section">
+                <span class="nav-heading">Farm setup</span>
+                <ul>
                     {% if perms.crops.view_crop %}
                     <li>
                         <a href="{% url 'crops:crop-list' %}"
@@ -45,71 +70,71 @@
                         </a>
                     </li>
                     {% endif %}
-                    {% if perms.crops.view_planting %}
+                </ul>
+            </li>
+            {% endif %}
+
+            {% if perms.sales.view_order or perms.customers.view_customer %}
+            <li class="nav-section">
+                <span class="nav-heading">Sales</span>
+                <ul>
+                    {% if perms.sales.view_order %}
                     <li>
-                        <a href="{% url 'crops:planting-list' %}"
-                           {% if request.resolver_match.url_name|slice:":8" == "planting" %}aria-current="page"{% endif %}>
-                            <span class="material-symbols-outlined" aria-hidden="true">event_available</span>Plantings
+                        <a href="{% url 'sales:order-list' %}"
+                           {% if request.resolver_match.app_name == "sales" and request.resolver_match.url_name != "reports" and request.resolver_match.url_name != "payment-register" and request.resolver_match.url_name != "financial-audit" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">point_of_sale</span>Sales Orders
                         </a>
                     </li>
                     {% endif %}
-                    {% if perms.harvests.view_harvest %}
+                    {% if perms.sales.view_payment and perms.sales.view_order and perms.customers.view_customer %}
                     <li>
-                        <a href="{% url 'harvests:harvest-list' %}"
-                           {% if request.resolver_match.app_name == "harvests" %}aria-current="page"{% endif %}>
-                            <span class="material-symbols-outlined" aria-hidden="true">agriculture</span>Harvests
+                        <a href="{% url 'sales:payment-register' %}"
+                           {% if request.resolver_match.url_name == "payment-register" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Payment Register
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if perms.sales.view_order and perms.sales.view_orderitem and perms.customers.view_customer %}
+                    <li>
+                        <a href="{% url 'sales:reports' %}"
+                           {% if request.resolver_match.url_name == "reports" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">analytics</span>Sales Reports
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if perms.customers.view_customer %}
+                    <li>
+                        <a href="{% url 'customers:customer-list' %}"
+                           {% if request.resolver_match.app_name == "customers" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">people</span>Customers
                         </a>
                     </li>
                     {% endif %}
                 </ul>
             </li>
             {% endif %}
-            {% if perms.auth.view_user %}
-            <li>
-                <a href="{% url 'accounts:user-list' %}"
-                   {% if request.resolver_match.app_name == "accounts" and request.resolver_match.url_name|slice:":4" == "user" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span>User accounts
-                </a>
-            </li>
-            {% endif %}
-            {% if perms.customers.view_customer %}
-            <li>
-                <a href="{% url 'customers:customer-list' %}"
-                   {% if request.resolver_match.app_name == "customers" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">people</span>Customers
-                </a>
-            </li>
-            {% endif %}
-            {% if perms.sales.view_order %}
-            <li>
-                <a href="{% url 'sales:order-list' %}"
-                   {% if request.resolver_match.app_name == "sales" and request.resolver_match.url_name != "reports" and request.resolver_match.url_name != "payment-register" and request.resolver_match.url_name != "financial-audit" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">point_of_sale</span>Sales Orders
-                </a>
-            </li>
-            {% endif %}
-            {% if perms.sales.view_order and perms.sales.view_orderitem and perms.customers.view_customer %}
-            <li>
-                <a href="{% url 'sales:reports' %}"
-                   {% if request.resolver_match.url_name == "reports" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">analytics</span>Sales Reports
-                </a>
-            </li>
-            {% endif %}
-            {% if perms.sales.view_payment and perms.sales.view_order and perms.customers.view_customer %}
-            <li>
-                <a href="{% url 'sales:payment-register' %}"
-                   {% if request.resolver_match.url_name == "payment-register" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Payment Register
-                </a>
-            </li>
-            {% endif %}
-            {% if perms.sales.view_sales_audit %}
-            <li>
-                <a href="{% url 'sales:financial-audit' %}"
-                   {% if request.resolver_match.url_name == "financial-audit" %}aria-current="page"{% endif %}>
-                    <span class="material-symbols-outlined" aria-hidden="true">history</span>Financial Audit
-                </a>
+
+            {% if perms.sales.view_sales_audit or perms.auth.view_user %}
+            <li class="nav-section">
+                <span class="nav-heading">Administration</span>
+                <ul>
+                    {% if perms.sales.view_sales_audit %}
+                    <li>
+                        <a href="{% url 'sales:financial-audit' %}"
+                           {% if request.resolver_match.url_name == "financial-audit" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">history</span>Financial History
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if perms.auth.view_user %}
+                    <li>
+                        <a href="{% url 'accounts:user-list' %}"
+                           {% if request.resolver_match.app_name == "accounts" and request.resolver_match.url_name|slice:":4" == "user" %}aria-current="page"{% endif %}>
+                            <span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span>User accounts
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
             </li>
             {% endif %}
         </ul>

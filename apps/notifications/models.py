@@ -5,6 +5,34 @@ from django.db import models
 from django.utils import timezone
 
 
+class NotificationOptOut(models.Model):
+    """A user's choice NOT to receive one kind of email.
+
+    Only opt-outs are stored, so everyone receives every kind they are
+    permitted to see until they switch it off, and a newly added kind needs no
+    data migration. The category ``all`` pauses every email.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notification_opt_outs",
+    )
+    category = models.CharField(max_length=32)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "category"],
+                name="unique_notification_opt_out",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} opted out of {self.category}"
+
+
 class NotificationDelivery(models.Model):
     PENDING = "pending"
     SENDING = "sending"

@@ -26,7 +26,7 @@
     </div>
     <div class="user-box">
         {# Hidden until prefs.js runs, so it never shows without a working dialog. #}
-        <button type="button" class="icon-button" id="prefs-open" aria-haspopup="dialog" aria-label="Display preferences" hidden>{% include "base/icon.html" with icon="tune" %}</button>
+        <button type="button" class="button-ghost" id="prefs-open" aria-haspopup="true" aria-label="Preferences" hidden>{% include "base/icon.html" with icon="tune" class_name="action-icon" %}<span class="button-label">Preferences</span></button>
         {# The context processor supplies the first recognized role for display. #}
         {% if user.is_authenticated %}
             {% with display_name=user.get_full_name|default:user.get_username %}

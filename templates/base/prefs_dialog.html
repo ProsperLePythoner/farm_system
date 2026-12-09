@@ -1,46 +1,64 @@
-{# Display preferences. Opened by #prefs-open in navbar.html; see static/js/prefs.js. #}
-<dialog class="prefs-dialog" id="prefs-dialog" aria-labelledby="prefs-title">
-    <form method="dialog" class="prefs-form">
-        <div class="prefs-header">
-            <h2 id="prefs-title">Display preferences</h2>
-            <button type="submit" class="icon-button" aria-label="Close preferences">{% include "base/icon.html" with icon="close" %}</button>
+{# Preferences dropdown. Opened by #prefs-open in navbar.html; see static/js/prefs.js. #}
+<div class="prefs-backdrop" id="prefs-backdrop" aria-hidden="true" hidden></div>
+<div class="prefs-menu" id="prefs-menu" role="region" aria-labelledby="prefs-title" hidden
+     {% if user.is_authenticated %}data-url="{% url 'notifications:preferences' %}"{% endif %}>
+    {% if user.is_authenticated %}{% csrf_token %}{% endif %}
+    <div class="prefs-menu-header">
+        <h2 id="prefs-title">Preferences</h2>
+        <button type="button" class="icon-button" id="prefs-close" aria-label="Close preferences">{% include "base/icon.html" with icon="close" %}</button>
+    </div>
+
+    <p class="prefs-section-title">Appearance</p>
+
+    <fieldset class="prefs-group">
+        <legend>Theme</legend>
+        <div class="segmented">
+            <label>
+                <input type="radio" name="theme" value="auto">
+                <span class="seg-label">{% include "base/icon.html" with icon="brightness_auto" %}System</span>
+            </label>
+            <label>
+                <input type="radio" name="theme" value="light">
+                <span class="seg-label">{% include "base/icon.html" with icon="light_mode" %}Light</span>
+            </label>
+            <label>
+                <input type="radio" name="theme" value="dark">
+                <span class="seg-label">{% include "base/icon.html" with icon="dark_mode" %}Dark</span>
+            </label>
         </div>
+    </fieldset>
 
-        <fieldset class="prefs-group">
-            <legend>Theme</legend>
-            <div class="segmented">
-                <label>
-                    <input type="radio" name="theme" value="auto">
-                    <span class="seg-label">{% include "base/icon.html" with icon="brightness_auto" %}System</span>
-                </label>
-                <label>
-                    <input type="radio" name="theme" value="light">
-                    <span class="seg-label">{% include "base/icon.html" with icon="light_mode" %}Light</span>
-                </label>
-                <label>
-                    <input type="radio" name="theme" value="dark">
-                    <span class="seg-label">{% include "base/icon.html" with icon="dark_mode" %}Dark</span>
-                </label>
-            </div>
-        </fieldset>
+    <fieldset class="prefs-group">
+        <legend>Lists and tables</legend>
+        <div class="segmented">
+            <label>
+                <input type="radio" name="lists" value="auto">
+                <span class="seg-label">{% include "base/icon.html" with icon="devices" %}Auto</span>
+            </label>
+            <label>
+                <input type="radio" name="lists" value="table">
+                <span class="seg-label">{% include "base/icon.html" with icon="table_rows" %}Table</span>
+            </label>
+            <label>
+                <input type="radio" name="lists" value="cards">
+                <span class="seg-label">{% include "base/icon.html" with icon="view_agenda" %}Cards</span>
+            </label>
+        </div>
+        <p class="helptext">Auto shows cards on phones and tables on larger screens.</p>
+    </fieldset>
 
-        <fieldset class="prefs-group">
-            <legend>Lists and tables</legend>
-            <div class="segmented">
-                <label>
-                    <input type="radio" name="lists" value="auto">
-                    <span class="seg-label">{% include "base/icon.html" with icon="devices" %}Auto</span>
-                </label>
-                <label>
-                    <input type="radio" name="lists" value="table">
-                    <span class="seg-label">{% include "base/icon.html" with icon="table_rows" %}Table</span>
-                </label>
-                <label>
-                    <input type="radio" name="lists" value="cards">
-                    <span class="seg-label">{% include "base/icon.html" with icon="view_agenda" %}Cards</span>
-                </label>
-            </div>
-            <p class="helptext">Auto shows cards on phones and tables on larger screens. Saved on this device only.</p>
-        </fieldset>
-    </form>
-</dialog>
+    {% if user.is_authenticated %}
+    <hr class="prefs-divider">
+
+    <p class="prefs-section-title">Email notifications</p>
+    <div id="prefs-email" aria-live="polite">
+        <p class="helptext">Loading your email settings&hellip;</p>
+    </div>
+    {% endif %}
+    <p class="prefs-status" id="prefs-status" role="status"></p>
+
+    <div class="prefs-footer">
+        {% if user.is_authenticated %}<a href="{% url 'accounts:profile' %}">Your profile</a>{% else %}<span></span>{% endif %}
+        <button type="button" class="button button-small" id="prefs-reset">Reset appearance</button>
+    </div>
+</div>

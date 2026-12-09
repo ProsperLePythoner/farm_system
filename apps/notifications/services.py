@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.template.loader import render_to_string
 from django.utils.formats import date_format
 from django.utils import timezone
@@ -19,22 +19,17 @@ from apps.sales.audit_presentation import present_audit_values
 from apps.sales.models import FinancialAuditLog, Order
 from apps.sales.reports import build_sales_report, reporting_period
 
-from .models import NotificationDelivery
+from .categories import (  # noqa: F401  (re-exported: other modules import these from here)
+    ALL,
+    CATEGORY_BY_EVENT_TYPE,
+    CATEGORY_BY_KEY,
+    HARVEST_PERMISSIONS,
+    ORDER_PERMISSIONS,
+    PAYMENT_PERMISSIONS,
+)
+from .models import NotificationDelivery, NotificationOptOut
 
 logger = logging.getLogger(__name__)
-
-ORDER_PERMISSIONS = (
-    "sales.view_order",
-    "sales.view_orderitem",
-    "customers.view_customer",
-)
-PAYMENT_PERMISSIONS = ORDER_PERMISSIONS + ("sales.view_payment",)
-HARVEST_PERMISSIONS = (
-    "crops.view_planting",
-    "crops.view_crop",
-    "crops.view_field",
-    "harvests.view_harvest",
-)
 
 
 def _valid_email(address):
@@ -47,8 +42,20 @@ def _valid_email(address):
     return True
 
 
-def eligible_recipients(required_permissions):
-    """Return active, permission-authorized users with valid email addresses."""
+def opted_out_user_ids(category):
+    """Ids of users who switched this kind of email (or all email) off."""
+    return set(
+        NotificationOptOut.objects.filter(category__in=(category, ALL))
+        .values_list("user_id", flat=True)
+    )
+
+
+def eligible_recipients(required_permissions, category=None):
+    """Return active, permission-authorized users with valid email addresses.
+
+    When ``category`` is given, people who opted out of it are left out.
+    """
+    opted_out = opted_out_user_ids(category) if category else set()
     User = get_user_model()
     users = (
         User.objects.filter(is_active=True)
@@ -57,6 +64,8 @@ def eligible_recipients(required_permissions):
         .order_by("pk")
     )
     for user in users:
+        if user.pk in opted_out:
+            continue
         if not user.has_perms(required_permissions):
             continue
         if not _valid_email(user.email):
@@ -97,79 +106,143 @@ def _create_delivery(
     )
 
 
-def _queue_audit_event(audit_entry):
-    if audit_entry.record_type == FinancialAuditLog.RECORD_ORDER:
-        required_permissions = ORDER_PERMISSIONS
-        record_type_label = "Sales order"
-        event_type = f"order_{audit_entry.action}"
-        template_name = "notifications/emails/financial_activity.txt"
-    elif audit_entry.record_type == FinancialAuditLog.RECORD_PAYMENT:
-        required_permissions = PAYMENT_PERMISSIONS
-        record_type_label = "Payment"
-        event_type = f"payment_{audit_entry.action}"
-        template_name = "notifications/emails/financial_activity.txt"
-    else:
-        return []
+AUDIT_DIGEST_FIRST_RUN_HOURS = 24
+AUDIT_DIGEST_MAX_ENTRIES = 100
 
-    snapshot = audit_entry.new_values or audit_entry.previous_values or {}
+
+def _audit_entry_context(entry):
+    """JSON-safe description of one audit entry for the digest email."""
+    snapshot = entry.new_values or entry.previous_values or {}
     customer_name = snapshot.get("customer_name", "")
-    if not customer_name and audit_entry.customer_id:
-        customer_name = audit_entry.customer.customer_name
-    if not customer_name and audit_entry.customer_identifier:
-        customer_name = f"Customer record #{audit_entry.customer_identifier}"
-    action = audit_entry.get_action_display()
-    subject = (
-        f"{record_type_label} #{audit_entry.record_identifier} "
-        f"{action.lower()}"
-    )
-    context = {
-        "event_type": event_type,
-        "action": action,
-        "record_type": audit_entry.record_type,
-        "record_type_label": record_type_label,
-        "record_identifier": audit_entry.record_identifier,
-        "order_identifier": audit_entry.order_identifier,
+    if not customer_name and entry.customer_id:
+        customer_name = entry.customer.customer_name
+    if not customer_name and entry.customer_identifier:
+        customer_name = f"Customer record #{entry.customer_identifier}"
+    return {
+        "time": date_format(timezone.localtime(entry.created_at), "j M, H:i"),
+        "action": entry.get_action_display(),
+        "record_type": entry.record_type,
+        "record_type_label": (
+            "Payment" if entry.record_type == FinancialAuditLog.RECORD_PAYMENT
+            else "Sales order"
+        ),
+        "record_identifier": entry.record_identifier,
+        "order_identifier": entry.order_identifier,
         "customer_name": customer_name or "Customer details unavailable",
-        "previous_values": audit_entry.previous_values,
-        "new_values": audit_entry.new_values,
+        "previous_values": entry.previous_values,
+        "new_values": entry.new_values,
     }
 
-    delivery_ids = []
-    for recipient in eligible_recipients(required_permissions):
-        delivery, _created = _create_delivery(
-            event_key=f"financial-audit:{audit_entry.pk}",
-            event_type=event_type,
-            recipient=recipient,
-            required_permissions=required_permissions,
-            template_name=template_name,
-            subject=subject,
-            context=context,
-            record_type=audit_entry.record_type,
-            record_identifier=audit_entry.record_identifier,
+
+def _pending_audit_entries(now):
+    """Audit entries not yet covered by a previous audit digest.
+
+    The newest digest remembers the last audit entry it covered, so a missed
+    cron day is simply caught up on the next run. The very first run only looks
+    back one day instead of emailing the whole history.
+    """
+    entries = FinancialAuditLog.objects.select_related("customer").order_by("pk")
+    last = (
+        NotificationDelivery.objects.filter(event_type="audit_digest")
+        .order_by("-pk")
+        .first()
+    )
+    if last is not None:
+        entries = entries.filter(pk__gt=int(last.context.get("last_audit_id", 0)))
+    else:
+        entries = entries.filter(
+            created_at__gte=now - timedelta(hours=AUDIT_DIGEST_FIRST_RUN_HOURS)
         )
-        delivery_ids.append(delivery.pk)
-    if delivery_ids:
-        ids = tuple(delivery_ids)
-        transaction.on_commit(
-            lambda: dispatch_notifications(delivery_ids=ids),
-            robust=True,
-        )
-    return delivery_ids
+    return list(entries)
 
 
-def queue_audit_notification(audit_entry):
-    """Persist recipient deliveries without allowing email setup to abort a sale."""
-    try:
-        # A savepoint keeps a notification-queueing failure from breaking the
-        # enclosing order/payment transaction.
-        with transaction.atomic():
-            return _queue_audit_event(audit_entry)
-    except Exception:
-        logger.exception(
-            "Could not queue notification for financial audit entry id=%s",
-            audit_entry.pk,
-        )
+def _audit_digest_plan(today, now):
+    """List (recipient, include_payments, context) for the audit digest.
+
+    People who can see orders but not payments get only the order changes.
+    """
+    entries = _pending_audit_entries(now)
+    if not entries:
         return []
+    last_audit_id = entries[-1].pk
+    contexts = {}
+    plan = []
+    for recipient in eligible_recipients(ORDER_PERMISSIONS, "financial_activity"):
+        include_payments = recipient.has_perms(PAYMENT_PERMISSIONS)
+        if include_payments not in contexts:
+            visible = [
+                entry for entry in entries
+                if include_payments or entry.record_type == FinancialAuditLog.RECORD_ORDER
+            ]
+            shown = visible[:AUDIT_DIGEST_MAX_ENTRIES]
+            contexts[include_payments] = (
+                {
+                    "today": date_format(today, "j F Y"),
+                    "entry_count": len(visible),
+                    "more_count": len(visible) - len(shown),
+                    "last_audit_id": last_audit_id,
+                    "entries": [_audit_entry_context(entry) for entry in shown],
+                }
+                if visible
+                else None
+            )
+        if contexts[include_payments] is not None:
+            plan.append((recipient, include_payments, contexts[include_payments]))
+    return plan
+
+
+def _present_audit_digest_context(context):
+    context = dict(context)
+    entries = []
+    for entry in context.get("entries", []):
+        entry = dict(entry)
+        entry["previous"] = present_audit_values(
+            entry.pop("previous_values", None), entry.get("record_type")
+        )
+        entry["new"] = present_audit_values(
+            entry.pop("new_values", None), entry.get("record_type")
+        )
+        entries.append(entry)
+    context["entries"] = entries
+    return context
+
+
+def _audit_digest_subject(today):
+    return f"Financial activity summary for {today.strftime('%d %b %Y')}"
+
+
+def _queue_audit_digest(today, now=None):
+    now = now or timezone.now()
+    count = 0
+    for recipient, include_payments, context in _audit_digest_plan(today, now):
+        _delivery, created = _create_delivery(
+            event_key=f"audit-digest:{context['last_audit_id']}",
+            event_type="audit_digest",
+            recipient=recipient,
+            required_permissions=(
+                PAYMENT_PERMISSIONS if include_payments else ORDER_PERMISSIONS
+            ),
+            template_name="notifications/emails/audit_digest.txt",
+            subject=_audit_digest_subject(today),
+            context=context,
+            record_type="audit_digest",
+            record_identifier=str(context["last_audit_id"]),
+        )
+        count += int(created)
+    return count
+
+
+def _preview_audit_digest(today):
+    previews = []
+    for recipient, _include_payments, context in _audit_digest_plan(
+        today, timezone.now()
+    ):
+        body = render_to_string(
+            "notifications/emails/audit_digest.txt",
+            _present_audit_digest_context(context),
+        ).strip()
+        previews.append((recipient, _audit_digest_subject(today), body))
+    return previews
 
 
 def _skip_delivery(delivery, reason, now):
@@ -203,6 +276,9 @@ def _prepare_context(delivery, now):
         )
         return context
 
+    if delivery.event_type == "audit_digest":
+        return _present_audit_digest_context(context)
+
     if delivery.event_type == "payment_due_reminder":
         order = (
             Order.objects.select_related("customer")
@@ -230,6 +306,25 @@ def _retry_delay(attempt_count):
     return timedelta(seconds=min(base_seconds * (2 ** (attempt_count - 1)), maximum_seconds))
 
 
+def _email_footer(recipient, event_type):
+    """Plain-text footer: why this was sent and how to stop that kind of email."""
+    category = CATEGORY_BY_KEY.get(CATEGORY_BY_EVENT_TYPE.get(event_type, ""))
+    if category is None:
+        return ""
+    lines = [
+        "",
+        "",
+        "--",
+        f"You receive \"{category.label}\" emails because of your notification settings.",
+    ]
+    if settings.SITE_URL:
+        from .unsubscribe import unsubscribe_url
+
+        lines.append(f"Turn these off with one click: {unsubscribe_url(recipient, category.key)}")
+    lines.append("You can also change this any time from the Preferences menu in the app.")
+    return "\n".join(lines)
+
+
 def _attempt_delivery(delivery_id, now):
     claimed = NotificationDelivery.objects.filter(
         pk=delivery_id,
@@ -253,6 +348,9 @@ def _attempt_delivery(delivery_id, now):
         return _skip_delivery(delivery, "Recipient no longer has required permissions.", now)
     if not _valid_email(recipient.email):
         return _skip_delivery(delivery, "Recipient no longer has a valid email address.", now)
+    category = CATEGORY_BY_EVENT_TYPE.get(delivery.event_type)
+    if category and recipient.pk in opted_out_user_ids(category):
+        return _skip_delivery(delivery, "Recipient opted out of this kind of email.", now)
 
     try:
         context = _prepare_context(delivery, now)
@@ -263,6 +361,7 @@ def _attempt_delivery(delivery_id, now):
                 now,
             )
         body = render_to_string(delivery.template_name, context).strip()
+        body += _email_footer(recipient, delivery.event_type)
         message = EmailMessage(
             delivery.subject,
             body,
@@ -287,6 +386,14 @@ def _attempt_delivery(delivery_id, now):
             last_error=f"{type(exc).__name__}: {exc}"[:1000],
             updated_at=now,
         )
+        if retry_at is None:
+            # Out of retries: this email will never be sent. Log it loudly so it
+            # shows up in the host's error logs and in the cron response.
+            logger.error(
+                "Notification permanently failed after %s attempts "
+                "(delivery_id=%s, type=%s, recipient_id=%s)",
+                attempts, delivery.pk, delivery.event_type, delivery.recipient_identifier,
+            )
         return "failed"
 
     NotificationDelivery.objects.filter(pk=delivery.pk).update(
@@ -373,7 +480,7 @@ def _queue_harvest_digest(today):
     if context is None:
         return 0
     count = 0
-    for recipient in eligible_recipients(HARVEST_PERMISSIONS):
+    for recipient in eligible_recipients(HARVEST_PERMISSIONS, "harvest_window"):
         _delivery, created = _create_delivery(
             event_key=f"harvest-digest:{today.isoformat()}",
             event_type="harvest_digest",
@@ -389,23 +496,67 @@ def _queue_harvest_digest(today):
     return count
 
 
-def _due_reminder_kind(due_date, today):
+def _last_reminder_day(sent):
+    """Days-overdue of the latest reminder already queued, or None if none was.
+
+    The due-today reminder counts as day 0, so the usual cadence (due day, then
+    every N days) is unchanged when the cron runs every day.
+    """
+    days = [int(key.split("-")[1]) for key in sent if key.startswith("overdue-")]
+    if "due-today" in sent:
+        days.append(0)
+    return max(days) if days else None
+
+
+def _due_reminder_kind(due_date, today, sent=frozenset()):
+    """Decide which reminder (if any) an order needs today.
+
+    ``sent`` holds the reminder keys already queued for this order and due
+    date. Because decisions use what was already sent rather than exact day
+    arithmetic, a skipped or delayed cron run is caught up on the next run
+    instead of silently losing the reminder.
+    """
     days_until_due = (due_date - today).days
     lead_days = settings.PAYMENT_DUE_REMINDER_LEAD_DAYS
     if lead_days < 0:
         raise ValueError("PAYMENT_DUE_REMINDER_LEAD_DAYS cannot be negative.")
-    if lead_days > 0 and days_until_due == lead_days:
-        return f"before-{lead_days}-days", f"{lead_days} days before its payment due date"
+    if days_until_due > 0:
+        if lead_days > 0 and days_until_due <= lead_days:
+            if days_until_due == lead_days:
+                label = f"{lead_days} days before its payment due date"
+            else:
+                label = f"due in {days_until_due} day{'s' if days_until_due != 1 else ''}"
+            return f"before-{lead_days}-days", label
+        return None
     if days_until_due == 0:
         return "due-today", "due today"
-    if days_until_due < 0:
-        interval = settings.PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS
-        if interval <= 0:
-            raise ValueError("PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS must be positive.")
-        days_overdue = abs(days_until_due)
-        if days_overdue % interval == 0:
-            return f"overdue-{days_overdue}-days", f"{days_overdue} days overdue"
+    interval = settings.PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS
+    if interval <= 0:
+        raise ValueError("PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS must be positive.")
+    days_overdue = -days_until_due
+    last = _last_reminder_day(sent)
+    if last is None or days_overdue - last >= interval:
+        return (
+            f"overdue-{days_overdue}-days",
+            f"{days_overdue} day{'s' if days_overdue != 1 else ''} overdue",
+        )
     return None
+
+
+def _sent_reminder_keys(orders):
+    """Map (order id, due date) -> reminder keys already queued for it."""
+    sent = {}
+    keys = NotificationDelivery.objects.filter(
+        event_type="payment_due_reminder",
+        record_identifier__in=[str(order.pk) for order in orders],
+    ).values_list("event_key", flat=True).distinct()
+    for event_key in keys:
+        try:
+            _prefix, order_id, due, reminder_key = event_key.split(":", 3)
+        except ValueError:
+            continue
+        sent.setdefault((order_id, due), set()).add(reminder_key)
+    return sent
 
 
 def _queue_due_date_reminders(today):
@@ -420,10 +571,16 @@ def _queue_due_date_reminders(today):
         .select_related("customer")
         .order_by("payment_due_date", "pk")
     )
-    recipients = list(eligible_recipients(PAYMENT_PERMISSIONS))
+    orders = list(queryset)
+    already_sent = _sent_reminder_keys(orders)
+    recipients = list(eligible_recipients(PAYMENT_PERMISSIONS, "payment_reminders"))
     count = 0
-    for order in queryset:
-        kind = _due_reminder_kind(order.payment_due_date, today)
+    for order in orders:
+        kind = _due_reminder_kind(
+            order.payment_due_date,
+            today,
+            already_sent.get((str(order.pk), order.payment_due_date.isoformat()), frozenset()),
+        )
         if not kind:
             continue
         reminder_key, reminder_label = kind
@@ -477,7 +634,7 @@ def _queue_sales_summary(today):
     if period is None:
         return 0
 
-    recipients = list(eligible_recipients(ORDER_PERMISSIONS))
+    recipients = list(eligible_recipients(ORDER_PERMISSIONS, "sales_summary"))
     reports = {}
     count = 0
     event_key = (
@@ -531,20 +688,77 @@ def _sales_summary_context(report, include_payments, period_label):
     }
 
 
+def purge_old_deliveries(now=None):
+    """Delete finished deliveries older than the retention period.
+
+    Each record keeps customer names and amounts in its context, so finished
+    ones are not kept forever. Pending or still-retrying deliveries are never
+    purged, and neither is the newest financial digest (it remembers where the
+    next digest should resume).
+    """
+    now = now or timezone.now()
+    cutoff = now - timedelta(days=settings.NOTIFICATION_RETENTION_DAYS)
+    finished = Q(
+        status__in=(NotificationDelivery.SENT, NotificationDelivery.SKIPPED)
+    ) | Q(
+        status=NotificationDelivery.FAILED,
+        attempt_count__gte=settings.NOTIFICATION_MAX_ATTEMPTS,
+    )
+    doomed = NotificationDelivery.objects.filter(finished, created_at__lt=cutoff)
+    newest_digest = (
+        NotificationDelivery.objects.filter(event_type="audit_digest")
+        .order_by("-pk")
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if newest_digest is not None:
+        doomed = doomed.exclude(pk=newest_digest)
+    deleted, _by_model = doomed.delete()
+    return deleted
+
+
+# Each scheduled category is queued on its own, so a problem in one (a bad
+# setting, a template error, bad data) cannot stop the others from going out.
+QUEUE_CATEGORIES = (
+    ("harvest digest", lambda today: _queue_harvest_digest(today)),
+    ("payment due reminders", lambda today: _queue_due_date_reminders(today)),
+    ("sales summary", lambda today: _queue_sales_summary(today)),
+    ("financial activity digest", lambda today: _queue_audit_digest(today)),
+)
+
+
 def run_scheduled_notifications(today=None):
-    """Queue scheduled reminders/summaries, then retry ready deliveries."""
-    if settings.PAYMENT_DUE_REMINDER_LEAD_DAYS < 0:
-        raise ValueError("PAYMENT_DUE_REMINDER_LEAD_DAYS cannot be negative.")
-    if settings.PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS < 1:
-        raise ValueError("PAYMENT_OVERDUE_REMINDER_INTERVAL_DAYS must be positive.")
+    """Queue scheduled reminders/summaries, then retry ready deliveries.
+
+    Returns the delivery counts plus ``queue_errors`` (category name -> error
+    text for any category that could not be queued), ``permanently_failed``
+    (deliveries that ran out of retries during this run) and ``purged``.
+    """
     today = today or timezone.localdate()
+    started = timezone.now()
     queued = 0
-    with transaction.atomic():
-        queued += _queue_harvest_digest(today)
-        queued += _queue_due_date_reminders(today)
-        queued += _queue_sales_summary(today)
+    queue_errors = {}
+    for name, queue in QUEUE_CATEGORIES:
+        try:
+            # A savepoint per category: its failure rolls back only itself.
+            with transaction.atomic():
+                queued += queue(today)
+        except Exception as exc:
+            logger.exception("Could not queue %s", name)
+            queue_errors[name] = f"{type(exc).__name__}: {exc}"
     delivery_result = dispatch_notifications()
-    return {"queued": queued, **delivery_result}
+    permanently_failed = NotificationDelivery.objects.filter(
+        status=NotificationDelivery.FAILED,
+        attempt_count__gte=settings.NOTIFICATION_MAX_ATTEMPTS,
+        updated_at__gte=started,
+    ).count()
+    return {
+        "queued": queued,
+        "queue_errors": queue_errors,
+        **delivery_result,
+        "permanently_failed": permanently_failed,
+        "purged": purge_old_deliveries(),
+    }
 
 
 def preview_scheduled_notifications(today=None):
@@ -553,6 +767,7 @@ def preview_scheduled_notifications(today=None):
     previews = _preview_harvest_digest(today)
     previews.extend(_preview_due_date_reminders(today))
     previews.extend(_preview_sales_summary(today))
+    previews.extend(_preview_audit_digest(today))
     return previews
 
 
@@ -567,12 +782,12 @@ def _preview_harvest_digest(today):
     ).strip()
     return [
         (recipient, subject, body)
-        for recipient in eligible_recipients(HARVEST_PERMISSIONS)
+        for recipient in eligible_recipients(HARVEST_PERMISSIONS, "harvest_window")
     ]
 
 
 def _preview_due_date_reminders(today):
-    orders = (
+    orders = list(
         Order.objects.with_outstanding_balance()
         .filter(
             payment_due_date__isnull=False,
@@ -583,10 +798,15 @@ def _preview_due_date_reminders(today):
         .select_related("customer")
         .order_by("payment_due_date", "pk")
     )
-    recipients = list(eligible_recipients(PAYMENT_PERMISSIONS))
+    already_sent = _sent_reminder_keys(orders)
+    recipients = list(eligible_recipients(PAYMENT_PERMISSIONS, "payment_reminders"))
     previews = []
     for order in orders:
-        kind = _due_reminder_kind(order.payment_due_date, today)
+        kind = _due_reminder_kind(
+            order.payment_due_date,
+            today,
+            already_sent.get((str(order.pk), order.payment_due_date.isoformat()), frozenset()),
+        )
         if not kind:
             continue
         _reminder_key, reminder_label = kind
@@ -612,7 +832,7 @@ def _preview_sales_summary(today):
         return []
     reports = {}
     previews = []
-    for recipient in eligible_recipients(ORDER_PERMISSIONS):
+    for recipient in eligible_recipients(ORDER_PERMISSIONS, "sales_summary"):
         include_payments = recipient.has_perm("sales.view_payment")
         if include_payments not in reports:
             reports[include_payments] = build_sales_report(period, recipient)

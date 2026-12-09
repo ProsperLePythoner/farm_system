@@ -1,12 +1,12 @@
 """Production catalogue models and the calculated planting harvest window."""
 
 from datetime import timedelta
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from django.db import models
 from django.utils import timezone
-from django.db.models import DateField, DurationField, ExpressionWrapper, F
-from django.db.models.functions import Cast
+from django.db.models import DateField, DurationField, ExpressionWrapper, F, Q
+from django.db.models.functions import Cast, Lower
 
 # Length of the harvest window after its first day (three calendar days in
 # total, inclusive). Shared by Planting.harvest_end and the SQL version below
@@ -42,6 +42,16 @@ class Field(models.Model):
         blank=True
     )
 
+    class Meta:
+        constraints = [
+            # "Block A" and "block a" are the same field to a person.
+            models.UniqueConstraint(
+                Lower("field_name"),
+                name="field_name_ci_unique",
+                violation_error_message="A field with this name already exists.",
+            ),
+        ]
+
     def __str__(self):
         return self.field_name
 
@@ -76,6 +86,8 @@ class Crop(models.Model):
 
     maturity_days = models.PositiveIntegerField(
         verbose_name="Maturity period in days",
+        validators=[MinValueValidator(1), MaxValueValidator(3650)],
+        help_text="Between 1 and 3650 days (10 years).",
     )
 
     unit = models.CharField(
@@ -87,6 +99,16 @@ class Crop(models.Model):
     description = models.TextField(
         blank=True
     )
+
+    class Meta:
+        constraints = [
+            # "Tomatoes" and "tomatoes" are the same crop to a person.
+            models.UniqueConstraint(
+                Lower("crop_name"),
+                name="crop_name_ci_unique",
+                violation_error_message="A crop with this name already exists.",
+            ),
+        ]
 
     def __str__(self):
         return self.crop_name
@@ -164,7 +186,22 @@ class Planting(models.Model):
         help_text="Mark explicitly when harvesting this planting has finished.",
     )
 
+    abandoned = models.BooleanField(
+        default=False,
+        verbose_name="Abandoned or failed",
+        help_text="The crop failed or was given up on, so no harvest is expected.",
+    )
+
     objects = PlantingQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            # A planting is either harvested or abandoned, never both.
+            models.CheckConstraint(
+                condition=~Q(harvest_complete=True, abandoned=True),
+                name="planting_not_complete_and_abandoned",
+            ),
+        ]
 
     # ------------------------------
     # Computed Properties
@@ -208,8 +245,11 @@ class Planting(models.Model):
         """Return the planting's lifecycle state.
 
         Harvest completion is explicit; the existence of harvest records alone
-        means the planting is partially harvested.
+        means the planting is partially harvested. A planting can also be
+        explicitly abandoned (the crop failed), which is not a harvest outcome.
         """
+        if self.abandoned:
+            return "abandoned"
         if self.harvest_complete:
             return "fully_harvested"
         if self.harvests.exists():
@@ -235,6 +275,7 @@ class Planting(models.Model):
             "missed": "Harvest window missed",
             "partial": "Partially harvested",
             "fully_harvested": "Fully harvested",
+            "abandoned": "Abandoned / failed",
         }[self.display_status]
 
     @property
@@ -255,6 +296,10 @@ class Planting(models.Model):
             ),
             "fully_harvested": (
                 "An authorized user explicitly marked harvesting complete."
+            ),
+            "abandoned": (
+                "This planting was marked as failed or abandoned; "
+                "no harvest is expected from it."
             ),
         }[self.display_status]
 

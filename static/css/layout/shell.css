@@ -7,14 +7,14 @@
     align-items: center;
     background: var(--navbar-bg);
     border-bottom: 1px solid var(--navbar-border);
-    box-shadow: var(--shadow-navbar);
+    box-shadow: none;
     color: #fff;
     display: flex;
     flex: 0 0 auto;
     gap: 16px;
     justify-content: space-between;
     min-height: var(--navbar-height);
-    padding: 10px clamp(12px, 3vw, 32px);
+    padding: 6px clamp(12px, 3vw, 28px);
     position: sticky;
     top: 0;
     z-index: 30;
@@ -44,19 +44,19 @@
     align-items: center;
     background: rgba(228, 241, 218, .13);
     border: 1px solid rgba(228, 241, 218, .24);
-    border-radius: 12px;
+    border-radius: 10px;
     color: #eaf5e4;
     display: flex;
     flex: 0 0 auto;
-    height: 36px;
+    height: 32px;
     justify-content: center;
-    width: 36px;
+    width: 32px;
 }
 
 .brand-mark svg {
     display: block;
-    height: 24px;
-    width: 24px;
+    height: 22px;
+    width: 22px;
 }
 
 .brand-name {
@@ -75,7 +75,7 @@
     border: 1px solid rgba(255, 255, 255, .3);
     border-radius: 10px;
     color: #fff;
-    min-height: 2.5rem;
+    min-height: 2.25rem;
 }
 
 .navbar .nav-toggle:hover,
@@ -154,9 +154,9 @@
     flex: 0 0 auto;
     font-size: .8rem;
     font-weight: 700;
-    height: 34px;
+    height: 30px;
     justify-content: center;
-    width: 34px;
+    width: 30px;
 }
 
 .user-meta {
@@ -257,7 +257,7 @@
     height: calc(100dvh - var(--navbar-height));
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 20px 12px;
+    padding: 16px 12px 24px;
     position: sticky;
     top: var(--navbar-height);
 }
@@ -281,10 +281,10 @@
     border-radius: var(--radius-control);
     color: var(--nav-text);
     display: flex;
-    font-size: .94rem;
-    gap: .75rem;
+    font-size: .92rem;
+    gap: .7rem;
     line-height: 1.35;
-    padding: 10px 12px;
+    padding: 8px 12px;
     text-decoration: none;
     transition: background-color .15s ease, color .15s ease;
 }
@@ -304,10 +304,10 @@
 .sidebar .nav-heading {
     color: var(--nav-heading);
     display: block;
-    font-size: .72rem;
-    font-weight: 700;
-    letter-spacing: .08em;
-    padding: 20px 12px 7px;
+    font-size: .7rem;
+    font-weight: 600;
+    letter-spacing: .09em;
+    padding: 18px 12px 6px;
     text-transform: uppercase;
 }
 
@@ -315,10 +315,6 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-}
-
-.sidebar .nav-section ul a {
-    padding-left: 22px;
 }
 
 .sidebar .material-symbols-outlined {

@@ -2,19 +2,20 @@
  * Display preferences: applied before first paint.
  *
  * Loaded (blocking) from <head> in templates/base/base.html so the right
- * theme and list layout are on <html> before anything is drawn; otherwise a
+ * theme and layout are on <html> before anything is drawn; otherwise a
  * dark-theme user would see a white flash on every page.
  *
  * Preferences live in this browser only (localStorage):
- *   farm.theme  = auto | light | dark     ("auto" follows the device setting)
- *   farm.lists  = auto | table | cards    ("auto" = cards on small screens)
+ *   farm.theme    = auto | light | dark          ("auto" follows the device)
+ *   farm.lists    = auto | table | cards         ("auto" = cards on small screens)
+ * The first value listed is the default.
  *
  * Result on <html>:
  *   data-theme="light|dark"   always resolved (see css/base/tokens.css)
  *   class "stack-tables"      tables render as cards (see css/components/tables.css)
  *   class "js"                JavaScript is available
  *
- * window.FarmPrefs.get() / .set(name, value) are used by prefs.js.
+ * window.FarmPrefs.get() / .set(name, value) / .reset() are used by prefs.js.
  */
 (function () {
     "use strict";
@@ -32,16 +33,20 @@
     function read(name) {
         try {
             var value = window.localStorage.getItem("farm." + name);
-            return ALLOWED[name].indexOf(value) > -1 ? value : "auto";
+            return ALLOWED[name].indexOf(value) > -1 ? value : ALLOWED[name][0];
         } catch (error) {
             // Storage can be blocked (private mode, strict settings).
-            return "auto";
+            return ALLOWED[name][0];
         }
     }
 
     var api = {
         get: function () {
-            return { theme: read("theme"), lists: read("lists") };
+            var prefs = {};
+            Object.keys(ALLOWED).forEach(function (name) {
+                prefs[name] = read(name);
+            });
+            return prefs;
         },
         set: function (name, value) {
             if (!ALLOWED[name] || ALLOWED[name].indexOf(value) === -1) {
@@ -53,6 +58,16 @@
                 // Not saved, but still applied for this page view.
             }
             api.apply(name, value);
+        },
+        reset: function () {
+            Object.keys(ALLOWED).forEach(function (name) {
+                try {
+                    window.localStorage.removeItem("farm." + name);
+                } catch (error) {
+                    // Nothing to remove if storage is blocked.
+                }
+            });
+            api.apply();
         },
         apply: function (overrideName, overrideValue) {
             var prefs = api.get();

@@ -18,5 +18,6 @@ urlpatterns = [
     path("harvests/", include("apps.harvests.urls")),
     path("accounts/", include("apps.accounts.urls")),
     path("dashboard/", include("apps.dashboard.urls")),
+    path("notifications/", include("apps.notifications.urls")),
     path("testing/", include("apps.testing.urls")),
 ]

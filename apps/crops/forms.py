@@ -1,10 +1,20 @@
 """Model forms for the crop catalogue, fields, and planting records."""
 
 from django import forms
+from django.db.models import Min
+
 from .models import Crop, Field, Planting
 
 
+def _tidy_name(value):
+    """Trim and collapse inner whitespace: "  Block   A " becomes "Block A"."""
+    return " ".join(value.split())
+
+
 class CropForm(forms.ModelForm):
+    def clean_crop_name(self):
+        return _tidy_name(self.cleaned_data["crop_name"])
+
     class Meta:
         model = Crop
         fields = ["crop_name", "maturity_days", "unit", "description"]
@@ -19,6 +29,9 @@ class CropForm(forms.ModelForm):
 
 
 class FieldForm(forms.ModelForm):
+    def clean_field_name(self):
+        return _tidy_name(self.cleaned_data["field_name"])
+
     class Meta:
         model = Field
         fields = ["field_name", "field_size", "notes"]
@@ -67,3 +80,36 @@ class PlantingForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance.pk is None:
             self.fields.pop("harvest_complete")
+        elif self.instance.harvests.exists():
+            # Harvests and sales already point at this crop; changing it would
+            # silently rewrite their history.
+            self.fields["crop"].disabled = True
+            self.fields["crop"].help_text = (
+                "The crop cannot be changed once harvests are recorded."
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("harvest_complete") and self.instance.pk:
+            if self.instance.abandoned:
+                self.add_error(
+                    "harvest_complete",
+                    "This planting is marked as failed or abandoned, so it cannot "
+                    "also be fully harvested.",
+                )
+            elif not self.instance.harvests.exists():
+                self.add_error(
+                    "harvest_complete",
+                    "Record at least one harvest first. If the crop failed, use "
+                    "\"Mark as failed / abandoned\" on the planting page instead.",
+                )
+        planting_date = cleaned_data.get("planting_date")
+        if self.instance.pk and planting_date:
+            earliest = self.instance.harvests.aggregate(first=Min("harvesting_date"))["first"]
+            if earliest and planting_date > earliest:
+                self.add_error(
+                    "planting_date",
+                    f"Harvests are already recorded from {earliest:%d %b %Y}; "
+                    "the planting date cannot be after that.",
+                )
+        return cleaned_data

@@ -6,6 +6,18 @@ from .models import Harvest
 
 
 class HarvestForm(forms.ModelForm):
+    def clean_quantity_harvested(self):
+        quantity = self.cleaned_data["quantity_harvested"]
+        if self.instance.pk:
+            sold = self.instance.sold_quantity_excluding()
+            if quantity < sold:
+                raise forms.ValidationError(
+                    f"{sold:,.2f} {self.instance.unit} of this harvest has already been "
+                    "sold, so the quantity cannot be lowered below that. "
+                    "Edit or remove the sales first."
+                )
+        return quantity
+
     class Meta:
         model = Harvest
         fields = ["harvesting_date", "quantity_harvested", "notes"]

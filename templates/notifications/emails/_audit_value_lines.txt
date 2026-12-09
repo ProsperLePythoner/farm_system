@@ -1,3 +1,5 @@
+{% autoescape off %}
+
 {{ heading }}:
 {% if audit_values.state == "unrecorded" %}  Not recorded
 {% elif audit_values.state == "empty" %}  No values recorded
@@ -10,3 +12,5 @@
 {% for field in item.extra_fields %}      {{ field.label }}: {{ field.value }}
 {% endfor %}{% endfor %}{% endif %}{% endif %}{% if not audit_values.fields and not audit_values.items %}  No user-facing values recorded
 {% endif %}{% endif %}
+
+{% endautoescape %}

@@ -42,6 +42,10 @@ FIELD_BOARD_CROP_COLORS = (
 )
 
 
+# Plantings in these states need no more harvest attention.
+FINISHED_STATUSES = {"fully_harvested", "abandoned"}
+
+
 def _field_board_crop_color(crop_name):
     """Choose a stable board color without storing presentation data."""
     color_index = sha256(crop_name.casefold().encode("utf-8")).digest()[0]
@@ -154,13 +158,23 @@ class FieldBoardView(
                 )
             elif status == "fully_harvested":
                 day_indicator = "Harvesting complete"
+            elif status == "abandoned":
+                day_indicator = "Marked failed or abandoned"
+            elif status == "partial" and today > planting.harvest_end:
+                # Harvests exist but the window is over: never say "opens in
+                # -12 days"; tell the user what is left to do.
+                days_closed = (today - planting.harvest_end).days
+                day_indicator = (
+                    f"Window closed {days_closed} day"
+                    f"{'s' if days_closed != 1 else ''} ago, mark complete if done"
+                )
             elif any(
                 harvest.harvesting_date < planting.harvest_start
                 for harvest in harvests
             ):
                 day_indicator = "Harvest recorded before window"
             else:
-                day_indicator = f"Opens in {days_until_start} days"
+                day_indicator = f"Opens in {max(days_until_start, 0)} days"
 
             window_position = min(100, max(0, days_until_start / timeline_days * 100))
             growth_start_days = max(0, (planting.planting_date - today).days)
@@ -207,7 +221,7 @@ class FieldBoardView(
                 ),
             }
             all_items.append(item)
-            if status != "fully_harvested":
+            if status not in FINISHED_STATUSES:
                 production_field_ids.add(planting.field_id)
                 crop_counts[planting.crop_id] += 1
             if status in {"ready", "partial", "growing"}:
@@ -216,7 +230,7 @@ class FieldBoardView(
         visible_items = [
             item
             for item in all_items
-            if view_mode == "all" or item["status"] != "fully_harvested"
+            if view_mode == "all" or item["status"] not in FINISHED_STATUSES
         ]
         visible_by_field = defaultdict(list)
         for item in visible_items:
@@ -229,7 +243,7 @@ class FieldBoardView(
         ]
 
         active_crop_items = [
-            item for item in all_items if item["status"] != "fully_harvested"
+            item for item in all_items if item["status"] not in FINISHED_STATUSES
         ]
         active_crop_count = sum(crop_counts.values())
         crop_segments = []
@@ -571,10 +585,51 @@ class PlantingCompleteView(PermissionRequiredMixin, View):
                 request,
                 "This planting is already marked fully harvested.",
             )
+        elif planting.abandoned:
+            messages.warning(
+                request,
+                "This planting is marked as failed or abandoned, so it cannot be "
+                "marked fully harvested.",
+            )
+        elif not planting.harvests.exists():
+            # "Fully harvested" with nothing harvested would make a failed crop
+            # look like a success in every report.
+            messages.error(
+                request,
+                "Record at least one harvest before marking this planting fully "
+                "harvested. If the crop failed, mark it as failed or abandoned instead.",
+            )
         else:
             planting.harvest_complete = True
             planting.save(update_fields=("harvest_complete",))
             messages.success(request, "Planting marked as fully harvested.")
+        return redirect("crops:planting-detail", pk=planting.pk)
+
+
+class PlantingAbandonView(PermissionRequiredMixin, View):
+    """Mark a planting as failed/abandoned (only valid when nothing was harvested)."""
+
+    permission_required = (
+        "crops.change_planting",
+        "crops.view_crop",
+        "crops.view_field",
+    )
+
+    def post(self, request, *args, **kwargs):
+        planting = get_object_or_404(Planting, pk=self.kwargs["pk"])
+        if planting.abandoned:
+            messages.warning(request, "This planting is already marked as failed or abandoned.")
+        elif planting.harvest_complete or planting.harvests.exists():
+            # Anything harvested is a (possibly poor) harvest, not a failure.
+            messages.error(
+                request,
+                "This planting already has harvests recorded, so it cannot be marked "
+                "as failed. Mark it as fully harvested when harvesting is finished.",
+            )
+        else:
+            planting.abandoned = True
+            planting.save(update_fields=("abandoned",))
+            messages.success(request, "Planting marked as failed or abandoned.")
         return redirect("crops:planting-detail", pk=planting.pk)
 
 

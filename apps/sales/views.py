@@ -1,10 +1,11 @@
 """Permission-checked order pages with atomic save of order and its line items."""
 
 import csv
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.db.models.deletion import ProtectedError
 from django.http import HttpResponseBadRequest, StreamingHttpResponse
@@ -13,10 +14,11 @@ from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, TemplateView, UpdateView
 from django.contrib import messages
 from django.utils import timezone
-
+from django.utils.formats import date_format
 from config.view_mixins import ProtectedDeleteMixin
 from .audit import order_audit_snapshot, payment_audit_snapshot, record_financial_audit
-from .audit_presentation import present_audit_values
+from .audit_story import build_audit_story
+from .stock import StockShortfall, lock_harvests, requested_from_items, stock_problems
 from .forms import (
     FinancialAuditFilterForm,
     OrderFilterForm,
@@ -184,10 +186,10 @@ class OrderListView(PermissionRequiredMixin, ListView):
                 }
                 applied_filters.append(labels[self.payment_filter])
         context["applied_filters"] = applied_filters
-        context["filters_active"] = bool(
-            context["applied_filters"]
-            or (filter_form.is_bound and not filter_form.is_valid())
-        )
+        # "No orders match these filters" only makes sense when orders exist at
+        # all. The default "This month" filter is always applied, so it cannot be
+        # used to decide this; a brand-new system must say "No orders yet".
+        context["filters_active"] = Order.objects.exists()
         return context
 
 
@@ -493,9 +495,9 @@ class PaymentRegisterView(PermissionRequiredMixin, ListView):
         params = self.request.GET.copy()
         params.pop("page", None)
         context["pagination_query"] = params.urlencode()
-        context["filters_active"] = bool(
-            filter_form.is_bound and self.request.GET
-        ) or selected_period != "custom"
+        # Same rule as the order list: the default period is always applied, so
+        # only the existence of payments decides between "none match" and "none yet".
+        context["filters_active"] = Payment.objects.exists()
         return context
 
 
@@ -598,17 +600,36 @@ class FinancialAuditView(PermissionRequiredMixin, ListView):
             )
         return queryset
 
+    @staticmethod
+    def _group_by_day(entries):
+        """Group the (already newest-first) entries under Today / Yesterday / date."""
+        today = timezone.localdate()
+        days = []
+        for entry in entries:
+            day = timezone.localtime(entry.created_at).date()
+            if not days or days[-1]["date"] != day:
+                if day == today:
+                    label = "Today"
+                elif day == today - timedelta(days=1):
+                    label = "Yesterday"
+                else:
+                    label = date_format(day, "l, j F Y")
+                days.append({"date": day, "label": label, "entries": []})
+            days[-1]["entries"].append(entry)
+        return days
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         for entry in context["audit_entries"]:
-            entry.previous_presentation = present_audit_values(
-                entry.previous_values,
-                entry.record_type,
-            )
-            entry.new_presentation = present_audit_values(
-                entry.new_values,
-                entry.record_type,
-            )
+            entry.story = build_audit_story(entry)
+        context["audit_days"] = self._group_by_day(context["audit_entries"])
+        context["audit_summary"] = self.object_list.aggregate(
+            total=Count("pk"),
+            added=Count("pk", filter=Q(action=FinancialAuditLog.ACTION_CREATED)),
+            changed=Count("pk", filter=Q(action=FinancialAuditLog.ACTION_UPDATED)),
+            removed=Count("pk", filter=Q(action=FinancialAuditLog.ACTION_DELETED)),
+            people=Count("actor_username", distinct=True),
+        )
         params = self.request.GET.copy()
         params.pop("page", None)
         form = self.get_filter_form()
@@ -659,6 +680,15 @@ class OrderDetailView(PermissionRequiredMixin, DetailView):
         )
 
 
+class OrderTotalBelowPaid(Exception):
+    """An order edit would leave the total under what customers already paid."""
+
+    def __init__(self, total, paid):
+        super().__init__("Order total is below the amount already paid.")
+        self.total = total
+        self.paid = paid
+
+
 class OrderFormsetViewMixin:
     """Share inline-item formset handling between order create and edit views."""
 
@@ -681,41 +711,81 @@ class OrderFormsetViewMixin:
         if not item_formset.is_valid():
             return self.form_invalid(form)
 
-        with transaction.atomic():
-            is_create = self.object is None
-            previous_values = None
-            if not is_create:
-                previous_order = Order.objects.select_for_update().select_related(
-                    "customer",
-                ).get(pk=self.object.pk)
-                previous_values = order_audit_snapshot(previous_order)
-            self.object = form.save()
-            item_formset.instance = self.object
-            item_formset.save()
-            new_values = order_audit_snapshot(self.object)
-            if is_create:
-                record_financial_audit(
-                    user=self.request.user,
-                    action=FinancialAuditLog.ACTION_CREATED,
-                    record_type=FinancialAuditLog.RECORD_ORDER,
-                    record_identifier=self.object.pk,
-                    customer=self.object.customer,
-                    order=self.object,
-                    new_values=new_values,
-                    description=f"Created sales order #{self.object.pk}.",
-                )
-            elif previous_values != new_values:
-                record_financial_audit(
-                    user=self.request.user,
-                    action=FinancialAuditLog.ACTION_UPDATED,
-                    record_type=FinancialAuditLog.RECORD_ORDER,
-                    record_identifier=self.object.pk,
-                    customer=self.object.customer,
-                    order=self.object,
-                    previous_values=previous_values,
-                    new_values=new_values,
-                    description=f"Updated sales order #{self.object.pk}.",
-                )
+        try:
+            with transaction.atomic():
+                return self._save_order(form, item_formset)
+        except OrderTotalBelowPaid as exc:
+            # The transaction above has been rolled back, so nothing was saved.
+            form.add_error(
+                None,
+                f"New total (TSh {exc.total:,.0f}) is below the TSh {exc.paid:,.0f} "
+                "already paid. Edit or delete the payments first.",
+            )
+            return self.form_invalid(form)
+        except StockShortfall as exc:
+            # Someone else sold from the same harvest first; nothing was saved.
+            if self.object is not None and not Order.objects.filter(pk=self.object.pk).exists():
+                self.object = None  # a brand-new order was rolled back
+            form.add_error(
+                None,
+                "Not enough harvest stock. " + " ".join(exc.problems.values()),
+            )
+            return self.form_invalid(form)
+
+    def _save_order(self, form, item_formset):
+        is_create = self.object is None
+        previous_values = None
+        if not is_create:
+            previous_order = Order.objects.select_for_update().select_related(
+                "customer",
+            ).get(pk=self.object.pk)
+            previous_values = order_audit_snapshot(previous_order)
+        # Lock the harvests being sold from, so two people saving at the same
+        # moment cannot both take the last of the stock.
+        lock_harvests({
+            sub.cleaned_data["harvest"].pk
+            for sub in item_formset.forms
+            if sub.cleaned_data.get("harvest") and not sub.cleaned_data.get("DELETE")
+        })
+        self.object = form.save()
+        item_formset.instance = self.object
+        item_formset.save()
+        problems = stock_problems(
+            requested_from_items(self.object.items.order_by("pk")),
+            exclude_order_id=self.object.pk,
+        )
+        if problems:
+            raise StockShortfall(problems)
+        if not is_create:
+            # Checked under the row lock taken above, after the items are
+            # saved, so a concurrent payment cannot slip past this check.
+            fresh = Order.objects.with_totals().get(pk=self.object.pk)
+            if fresh.annotated_balance < 0:
+                raise OrderTotalBelowPaid(fresh.annotated_total, fresh.annotated_paid)
+        new_values = order_audit_snapshot(self.object)
+        if is_create:
+            record_financial_audit(
+                user=self.request.user,
+                action=FinancialAuditLog.ACTION_CREATED,
+                record_type=FinancialAuditLog.RECORD_ORDER,
+                record_identifier=self.object.pk,
+                customer=self.object.customer,
+                order=self.object,
+                new_values=new_values,
+                description=f"Created sales order #{self.object.pk}.",
+            )
+        elif previous_values != new_values:
+            record_financial_audit(
+                user=self.request.user,
+                action=FinancialAuditLog.ACTION_UPDATED,
+                record_type=FinancialAuditLog.RECORD_ORDER,
+                record_identifier=self.object.pk,
+                customer=self.object.customer,
+                order=self.object,
+                previous_values=previous_values,
+                new_values=new_values,
+                description=f"Updated sales order #{self.object.pk}.",
+            )
         messages.success(self.request, self.success_message)
         return redirect(self.get_success_url())
 

@@ -2,13 +2,17 @@
 
 The application uses Django's built-in `User`, `Group`, and model
 permissions. It does not use public registration or a custom user model.
-This feature adds no database models or schema migrations. Apply any pending
-project migrations before running the role setup command:
+Apply pending migrations before running the role setup command:
 
 ```powershell
 python manage.py migrate
 python manage.py setup_roles
 ```
+
+The role-access data migration grants existing Administrator groups financial
+history access and removes existing Farm Manager customer/sales grants. The
+setup command remains responsible for creating any missing standard groups and
+synchronizing the complete permission matrix.
 
 `setup_roles` is safe to run repeatedly. It creates the standard groups and
 replaces each group's permissions with the documented defaults. It never
@@ -19,8 +23,8 @@ creates users, sets passwords, promotes existing users, or changes
 
 | Role | Access |
 | --- | --- |
-| Administrator | Full operational model permissions and application user administration. Cannot grant superuser or Django admin status; only a trusted superuser can assign the Administrator role or edit another Administrator account. |
-| Farm Manager | Full operational model permissions for crops, fields, plantings, harvests, customers, orders, order items, and payments. Existing record-protection rules still apply. |
+| Administrator | Full operational model permissions, application user administration, and financial history. Cannot grant superuser or Django admin status; only a trusted superuser can assign the Administrator role or edit another Administrator account. |
+| Farm Manager | Full operational permissions for crops, fields, plantings, and harvests. Cannot access customers, orders, payments, reports, or financial history. |
 | Harvest Manager | Read crops, fields, and plantings; create, view, and update harvest records. Cannot delete harvests or access customer/sales/payment or user-management pages. |
 | Sales Manager | Read crop, field, planting, and harvest information; create, view, and update customers, orders, order items, and payments. Cannot change production records or delete customers or financial records. |
 | Staff | Read-only crop, field, planting, harvest, customer, order, and order-item information. Payment permissions, balances, and payment status are not exposed. |
@@ -34,10 +38,9 @@ Authenticated accounts without one of the recognized application roles can
 update their own profile but are denied the dashboard and operational
 modules. The development-only `/testing/` utilities also require sign-in.
 
-The current application has no payment-entry pages. The Sales Manager and
-Farm Manager permissions include the relevant payment model permissions for
-the existing business workflow, but a future payment UI must enforce those
-permissions and payment validation rules.
+The Farm Manager role receives operational dashboard data only. Sales and
+payment pages, dashboard data, and notification categories are limited by the
+same model permissions and are enforced by the server.
 
 ## Creating the first application Administrator
 

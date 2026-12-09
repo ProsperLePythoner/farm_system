@@ -13,14 +13,39 @@ EMAIL_HELP = "Optional. Used for email notifications allowed by your access perm
 
 
 class EmailNormalizationMixin:
-    """Store email addresses trimmed and in lower case.
+    """Store email addresses trimmed and in lower case, one account per address.
 
     Django calls ``clean_<fieldname>`` automatically, so any form that has an
-    ``email`` field and lists this mixin first gets the behaviour.
+    ``email`` field and lists this mixin first gets the behaviour. Two accounts
+    may not share an address (compared ignoring case): emails and unsubscribe
+    choices are per person, so a shared address would mean one person's
+    settings silently affecting another.
     """
 
     def clean_email(self):
-        return self.cleaned_data["email"].strip().lower()
+        email = self.cleaned_data["email"].strip().lower()
+        if email:
+            clash = User.objects.filter(email__iexact=email)
+            if self.instance.pk:
+                clash = clash.exclude(pk=self.instance.pk)
+            if clash.exists():
+                raise forms.ValidationError(
+                    "Another account already uses this email address."
+                )
+        return email
+
+
+class UsernameUniquenessMixin:
+    """Reject a username that differs from an existing one only by letter case."""
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        clash = User.objects.filter(username__iexact=username)
+        if self.instance.pk:
+            clash = clash.exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise forms.ValidationError("A user with that username already exists.")
+        return username
 
 
 class ProfileForm(EmailNormalizationMixin, forms.ModelForm):
@@ -81,7 +106,7 @@ class UserCreateForm(EmailNormalizationMixin, UserCreationForm):
         return user
 
 
-class UserUpdateForm(EmailNormalizationMixin, forms.ModelForm):
+class UserUpdateForm(UsernameUniquenessMixin, EmailNormalizationMixin, forms.ModelForm):
     """Edit account details, activation, and one application role."""
 
     role = forms.ModelChoiceField(
