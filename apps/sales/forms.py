@@ -130,7 +130,7 @@ class SalesReportPeriodForm(PeriodLengthMixin, forms.Form):
         return cleaned_data
 
 
-class PaymentRegisterFilterForm(PeriodLengthMixin, forms.Form):
+class PaymentRegisterFilterForm(forms.Form):
     period = forms.ChoiceField(
         choices=SalesReportPeriodForm.PERIOD_CHOICES,
         initial="this_month",

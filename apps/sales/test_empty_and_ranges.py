@@ -46,10 +46,9 @@ class CustomPeriodCapTests(TestCase):
     def data(self, start, end):
         return {"period": "custom", "start_date": start, "end_date": end}
 
-    def test_absurdly_long_ranges_are_rejected_by_every_period_form(self):
+    def test_absurdly_long_ranges_are_rejected_by_period_limited_forms(self):
         for form_class in (
             SalesReportPeriodForm,
-            PaymentRegisterFilterForm,
             FinancialAuditFilterForm,
             OrderFilterForm,
         ):
@@ -66,3 +65,9 @@ class CustomPeriodCapTests(TestCase):
     def test_start_after_end_still_reports_its_own_error(self):
         form = SalesReportPeriodForm(self.data("2026-02-01", "2026-01-01"))
         self.assertFalse(form.is_valid())
+
+    def test_payment_register_accepts_historical_periods_longer_than_five_years(self):
+        form = PaymentRegisterFilterForm(
+            self.data("1900-01-01", "9999-12-31")
+        )
+        self.assertTrue(form.is_valid())

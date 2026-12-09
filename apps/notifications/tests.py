@@ -420,7 +420,8 @@ class NotificationServiceTests(TestCase):
         self.assertIn("13 March 2026", mail.outbox[0].body)
 
     @override_settings(SALES_SUMMARY_FREQUENCY="weekly")
-    def test_summary_reuses_period_calculations_and_hides_payment_data(self):
+    @patch("apps.notifications.services._queue_due_date_reminders", return_value=0)
+    def test_summary_reuses_period_calculations_and_hides_payment_data(self, mock_due_reminders):
         order = self.make_order(
             due_date=date(2026, 12, 3),
             amount="100.00",

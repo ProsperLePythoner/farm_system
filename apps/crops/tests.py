@@ -325,14 +325,18 @@ class CropAndFieldWorkflowTests(TestCase):
             response,
             f'class="planting-status planting-status-{self.planting.display_status}"',
         )
-        complete_url = reverse("crops:planting-complete", args=[self.planting.pk])
-        self.assertContains(response, f'action="{complete_url}"')
-        self.assertContains(response, "Mark as fully harvested")
-        self.assertContains(response, 'class="button button-completion"')
+        abandon_url = reverse("crops:planting-abandon", args=[self.planting.pk])
+
+        self.assertContains(response, f'action="{abandon_url}"')
+        self.assertContains(response, "Mark as failed / abandoned")
         self.assertContains(response, "window.confirm")
         self.assertContains(response, "csrfmiddlewaretoken")
+        self.assertNotContains(
+            response,
+            reverse("crops:planting-complete", args=[self.planting.pk]),
+        )
 
-    def test_completion_requires_confirmation_and_can_be_explicit_before_harvest(self):
+    def test_completion_requires_harvest_and_can_be_explicit_after_harvest(self):
         planting = Planting.objects.create(
             crop=self.crop,
             field=self.field,
@@ -342,13 +346,37 @@ class CropAndFieldWorkflowTests(TestCase):
         )
         detail_url = reverse("crops:planting-detail", args=[planting.pk])
         complete_url = reverse("crops:planting-complete", args=[planting.pk])
+        abandon_url = reverse("crops:planting-abandon", args=[planting.pk])
 
+        # Without a harvest, completion is unavailable.
         detail = self.client.get(detail_url)
         self.assertContains(detail, "Growing")
-        self.assertContains(detail, f'action="{complete_url}"')
-        self.assertContains(detail, "window.confirm")
+        self.assertContains(detail, f'action="{abandon_url}"')
+        self.assertNotContains(detail, complete_url)
+
+        response = self.client.post(complete_url, follow=True)
+
+        self.assertRedirects(response, detail_url)
+        self.assertContains(
+            response,
+            "Record at least one harvest before marking this planting fully harvested.",
+        )
         planting.refresh_from_db()
         self.assertFalse(planting.harvest_complete)
+        self.assertFalse(planting.harvests.exists())
+
+        # Once a harvest exists, explicit completion is permitted.
+        Harvest.objects.create(
+            planting=planting,
+            harvesting_date=timezone.localdate(),
+            quantity_harvested=Decimal("2.00"),
+            unit="kg",
+        )
+
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, f'action="{complete_url}"')
+        self.assertContains(detail, "Mark as fully harvested")
+        self.assertContains(detail, "window.confirm")
 
         response = self.client.post(complete_url, follow=True)
 
@@ -356,10 +384,11 @@ class CropAndFieldWorkflowTests(TestCase):
         self.assertContains(response, "Planting marked as fully harvested.")
         self.assertContains(response, "Fully harvested")
         self.assertNotContains(response, complete_url)
+
         planting.refresh_from_db()
         self.assertTrue(planting.harvest_complete)
         self.assertEqual(planting.status, "fully_harvested")
-        self.assertFalse(planting.harvests.exists())
+        self.assertTrue(planting.harvests.exists())
 
     def test_completed_planting_hides_action_and_rejects_repeated_completion(self):
         self.planting.harvest_complete = True
