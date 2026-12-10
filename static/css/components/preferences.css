@@ -243,7 +243,7 @@
 }
 
 .switch:checked + .switch-track {
-    background: var(--color-forest);
+    background: var(--color-primary);
 }
 
 .switch:checked + .switch-track::after {
